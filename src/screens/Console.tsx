@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { placeOf, useBackdrop } from '../app/backdrop'
 import { E3_DIFFS, E3_STORM_SECTORS, PHASE_INFO, ROLES, SECTOR_ORDER, SHIP_LABELS, roleLabel } from '../game/content/flugZumMars'
 import { Lessons } from '../events/Lessons'
 import { project } from '../game/projection'
 import { advanceWarnings, stormReportCorrect } from '../game/reducer'
+import { leaking, oxygenOut } from '../game/status'
 import { GM, PHASES, ROLE_IDS } from '../game/types'
 import type { Action, GameState, ShipStatus, View } from '../game/types'
 import { ShipScene } from '../ship/Ship'
@@ -41,11 +43,9 @@ function progress(view: View, state: GameState): string[] {
 }
 
 /** Eigener Dialog statt window.confirm: Der würde den Browser anhalten und damit auch Herzschlag und Speichern. */
-function ConfirmAdvance({ state, onCancel, onConfirm }: { state: GameState; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDialog({ title, yes, danger, children, onCancel, onConfirm }: { title: string; yes: string; danger?: boolean; children: ReactNode; onCancel: () => void; onConfirm: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
-  const next = PHASES[PHASES.indexOf(state.phase) + 1]
-  const warnings = advanceWarnings(state)
   useEffect(() => {
     ref.current?.showModal()
     cancel.current?.focus()
@@ -53,20 +53,50 @@ function ConfirmAdvance({ state, onCancel, onConfirm }: { state: GameState; onCa
   return (
     <dialog ref={ref} className="confirm" aria-labelledby="confirm-title" onCancel={onCancel}>
       <div className="stack">
-        <h2 id="confirm-title">Wirklich weiter zu „{PHASE_INFO[next].short}“?</h2>
-        <p>Alle Teams wechseln sofort in den nächsten Schritt. Das lässt sich nicht rückgängig machen.</p>
-        {warnings.length > 0 ? (
-          <Notice tone="warn">
-            <strong>Noch offen in „{PHASE_INFO[state.phase].short}“:</strong>
-            <ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-          </Notice>
-        ) : state.phase !== 'checkin' && <Notice tone="good">Alle Aufgaben dieses Schritts sind erledigt.</Notice>}
+        <h2 id="confirm-title">{title}</h2>
+        {children}
         <div className="row wrap between">
           <button ref={cancel} className="btn" onClick={onCancel}>Abbrechen</button>
-          <button className="btn primary" onClick={onConfirm}>Ja, weiter zu {PHASE_INFO[next].short}</button>
+          <button className={`btn ${danger ? 'danger' : 'primary'}`} onClick={onConfirm}>{yes}</button>
         </div>
       </div>
     </dialog>
+  )
+}
+
+function ConfirmAdvance({ state, onCancel, onConfirm }: { state: GameState; onCancel: () => void; onConfirm: () => void }) {
+  const next = PHASES[PHASES.indexOf(state.phase) + 1]
+  const warnings = advanceWarnings(state)
+  return (
+    <ConfirmDialog title={`Wirklich weiter zu „${PHASE_INFO[next].short}“?`} yes={`Ja, weiter zu ${PHASE_INFO[next].short}`} onCancel={onCancel} onConfirm={onConfirm}>
+      <p>Alle Teams wechseln sofort in den nächsten Schritt. Das lässt sich nicht rückgängig machen.</p>
+      {warnings.length > 0 ? (
+        <Notice tone="warn">
+          <strong>Noch offen in „{PHASE_INFO[state.phase].short}“:</strong>
+          <ul>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+        </Notice>
+      ) : state.phase !== 'checkin' && <Notice tone="good">Alle Aufgaben dieses Schritts sind erledigt.</Notice>}
+    </ConfirmDialog>
+  )
+}
+
+/** Bei 0 % Sauerstoff entscheidet die Spielleitung: nachgeben oder beenden. */
+function OxygenDecision({ state, act }: { state: GameState; act: (a: Action) => void }) {
+  const [ending, setEnding] = useState(false)
+  const minutes = (pct: number) => `${String((pct / 100) * PHASE_INFO.e2.minutes).replace('.', ',')} min`
+  return (
+    <div className="notice bad stack" role="alert">
+      <p><strong>Sauerstoff aufgebraucht.</strong> Gebt mehr Sauerstoff oder beendet das Spiel. Die Teams arbeiten weiter, bis ihr entscheidet.</p>
+      <div className="row wrap">
+        {[10, 25, 50].map((n) => <button key={n} className="btn small" onClick={() => act({ type: 'addOxygen', amount: n })}>+{n} %{leaking(state) && ` (${minutes(n)})`}</button>)}
+        <button className="btn small danger" onClick={() => setEnding(true)}>Spiel beenden</button>
+      </div>
+      {ending && (
+        <ConfirmDialog title="Das Spiel wirklich beenden?" yes="Ja, Spiel beenden" danger onCancel={() => setEnding(false)} onConfirm={() => { setEnding(false); act({ type: 'endMission' }) }}>
+          <p>Die Mission gilt als gescheitert. Alle Teams wechseln sofort zu „Lessons Learned“, die übrigen Ereignisse entfallen. Das lässt sich nicht rückgängig machen.</p>
+        </ConfirmDialog>
+      )}
+    </div>
   )
 }
 
@@ -160,6 +190,7 @@ export function Console({ state, act, error }: { state: GameState; act: (a: Acti
         <Chat view={view} act={act} />
         <section className="card flow">
           <h2>Ablauf</h2>
+          {oxygenOut(state) && <OxygenDecision state={state} act={act} />}
           {state.failure && <button className="btn" onClick={() => act({ type: 'clearFailure' })}>Scheitern aufheben und weiterspielen</button>}
           {state.phase === 'e6' && state.comms.silence && <button className="btn danger" onClick={() => act({ type: 'flagViolation' })}>Verstoß erfassen</button>}
           <div className="row">

@@ -2,6 +2,7 @@
 .cut-wrap { position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #000; color: #fff; animation: c-in .5s both; }
 /* Film zu Spiel: Der Film dunkelt ab, die Titelkarte erscheint, dann gibt sie das Spiel frei. */
 .cut-wrap.leaving { pointer-events: none; animation: c-out .8s 2.1s both; }
+.cut-wrap.leaving.brief { animation: c-out .4s both; }
 .cut-wrap.leaving .film, .cut-wrap.leaving .cut { animation: c-out .7s both; }
 @keyframes c-in { from { opacity: 0; } }
 @keyframes c-out { to { opacity: 0; } }

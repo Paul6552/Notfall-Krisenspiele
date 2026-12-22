@@ -1,12 +1,13 @@
 import {
-  DEVICES, E1_QUESTIONS, E3_DIFFS, E3_MAP, E3_MAX_ENERGY, E3_SECTOR_IDS, E3_STORM_SECTORS, E5_BONUS_KW, E5_LIMIT_KW, E5_START_KW,
-  E6_DEFAULT_RESTART_SECONDS, E7_ATTEMPTS, E7_DELAY_SECONDS, GAME, LANDING_CODE, MODULES, PIECE_SPECS, ROLES, SECTOR_CODES,
+  DEVICES, E1_QUESTIONS, E2_IMPACT_HULL, E3_DIFFS, E3_MAP, E3_MAX_ENERGY, E3_SECTOR_IDS, E3_STORM_SECTORS, E5_BONUS_KW, E5_LIMIT_KW, E5_START_KW,
+  E6_DEFAULT_RESTART_SECONDS, E7_ATTEMPTS, E7_DELAY_SECONDS, GAME, LANDING_CODE, MODULES, PHASE_INFO, PLATE, ROLES, SECTOR_CODES,
   SECTOR_ORDER, SHIP_LABELS,
   noGoText,
 } from './content/flugZumMars'
 import { cutsceneFor, followUpCutscene } from './content/cutscenes'
 import { isEmojiOnly } from './emoji'
-import { piecePolygon, shieldCoverage } from './geometry'
+import { fitsPiece, piecePolygon, shieldCoverage } from './geometry'
+import { leaking, lineCut } from './status'
 import { ALL, GM, PHASES, ROLE_IDS, RuleError } from './types'
 import type { Action, GameState, Phase, RoleId, Settings, ShipStatus, Team } from './types'
 
@@ -169,6 +170,7 @@ function enterPhase(s: GameState, now: number) {
   s.phaseStartedAt = now
   s.pausedMs = 0
   s.pausedAt = null
+  if (s.phase === 'e2') hit(s, now, 'hull', -E2_IMPACT_HULL, 'Einschlag der Mikrometeoriten: Die Hülle ist beschädigt.')
   if (s.phase === 'e3') s.comms.emojiOnly = true
   if (s.phase === 'e4') {
     s.comms.net = 'down'
@@ -339,6 +341,25 @@ function releaseCutscene(s: GameState, now: number) {
   if (s.pausedAt) s.pausedAt = now
 }
 
+/**
+ * Sauerstoff, der seit dem Senden des Bauplans entwichen sein muss, in Prozentpunkten: 100 über die Dauer des Ereignisses.
+ * Er zählt nach der Uhr des Ereignisses, also ohne Filme und Pausen. Korrekturen der Spielleitung bleiben erhalten.
+ */
+function leakOxygen(state: GameState, now: number): GameState {
+  const elapsed = now - state.phaseStartedAt - state.pausedMs
+  const due = Math.floor((elapsed / (PHASE_INFO.e2.minutes * 60_000)) * 100)
+  const lost = state.e2.oxygenLost ?? 0
+  if (due <= lost) return state
+  const s = structuredClone(state)
+  s.e2.oxygenLost = due
+  s.ship.oxygen = Math.max(0, s.ship.oxygen - (due - lost))
+  if (s.ship.oxygen === 0 && state.ship.oxygen > 0) {
+    log(s, now, 'Der Sauerstoff im Schiff ist aufgebraucht.', 'bad')
+    system(s, now, 'ALARM: Der Sauerstoff im Schiff ist aufgebraucht.')
+  }
+  return s
+}
+
 export function tick(state: GameState, now: number): GameState {
   // Filme halten nicht an. Nur eine Pause (etwa nach der Rückkehr der Spielleitung) hält sie am Ende fest.
   const c = state.cutscene
@@ -347,6 +368,7 @@ export function tick(state: GameState, now: number): GameState {
     releaseCutscene(s, now)
     return s
   }
+  if (leaking(state) && !state.pausedAt && (!c || c.released)) return leakOxygen(state, now)
   if (state.phase !== 'e6' || state.pausedAt) return state
   const started = state.e6.restartStartedAt
   if (!started || state.e6.done || now - started < state.settings.restartSeconds * 1000) return state
@@ -404,6 +426,8 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
       const roles = AUTO_ORDER.filter((r) => !(host && r === 'LS'))
       roles.forEach((r, i) => (s.roleOwner[r] = pool[i % pool.length].id))
       if (host) s.roleOwner.LS = host.id
+      // In Ereignis 2 vermittelt das Kommunikationsdeck für Maschinenraum. Ein Team allein hätte da nichts abzusprechen.
+      if (s.roleOwner.S5 === s.roleOwner.S6) s.roleOwner.S5 = s.roleOwner.S1
       break
     }
     case 'addSlot': {
@@ -461,6 +485,26 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
       needGm(actor)
       hit(s, now, action.key, action.delta, `Spielleitung korrigiert ${SHIP_LABELS[action.key]} um ${action.delta < 0 ? '−' : '+'}${Math.abs(action.delta)}.`)
       break
+    case 'addOxygen':
+      needGm(actor)
+      if (!Number.isInteger(action.amount) || action.amount < 1 || action.amount > 100) throw new RuleError('Bitte 1 bis 100 % Sauerstoff geben.')
+      hit(s, now, 'oxygen', action.amount, `Spielleitung gibt Reserve-Sauerstoff frei: +${action.amount} %.`)
+      system(s, now, `Reserve-Sauerstoff freigegeben: +${action.amount} %.`)
+      break
+    case 'endMission':
+      needGm(actor)
+      if (held) throw new RuleError('Der Film läuft noch. Gleich geht es weiter.')
+      if (['lobby', 'lessons', 'done'].includes(s.phase)) throw new RuleError('Gerade läuft kein Ereignis.')
+      if (s.ship.oxygen > 0) throw new RuleError('Es ist noch Sauerstoff da.')
+      if (!s.failure) fail(s, now, 'Der Sauerstoff der ARES 1 ist aufgebraucht.')
+      // Direkt zu Lessons Learned. Für die Nachbesprechung müssen alle wieder frei schreiben können.
+      s.comms = { net: s.comms.net === 'primary' ? 'primary' : 'backup', emojiOnly: false, silence: false }
+      s.e4.checkedIn = s.teams.map((t) => t.id)
+      s.cutscene = s.settings.cutscenes === false ? null : cutsceneFor(s.phase, s, totalKw(s.e5.off), now, (s.cutscene?.id ?? 0) + 1)
+      s.phase = 'lessons'
+      enterPhase(s, now)
+      log(s, now, 'Die Spielleitung hat das Spiel beendet.', 'info')
+      break
     case 'clearFailure':
       needGm(actor)
       log(s, now, `Spielleitung setzt die Übung fort. (${s.failure})`, 'info')
@@ -492,6 +536,7 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
         if (s.settings.comm === 'external') throw new RuleError('In dieser Übung läuft die Kommunikation über externe Tools.')
         if (s.comms.net === 'down') throw new RuleError('Der Hauptkanal ist ausgefallen. Wartet auf den Notkanal.')
         if (s.comms.net === 'backup' && !s.e4.checkedIn.includes(actor)) throw new RuleError('Meldet euch zuerst am Notkanal an.')
+        if (lineCut(s, actor, action.to)) throw new RuleError('Die direkte Leitung zwischen Maschinenraum und Labor, Antrieb und Versorgung ist zerstört. Schreibt über das Kommunikationsdeck.')
         if (s.comms.emojiOnly && !isEmojiOnly(text)) throw new RuleError('Ionensturm: Es sind nur Emojis erlaubt.')
       }
       s.chat.push({ id: s.nextMsgId++, ts: now, from: actor, to: action.to, text, net: s.comms.net === 'backup' ? 'backup' : 'primary' })
@@ -543,7 +588,12 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
     case 'e2SendPlan':
       need(s, actor, 'LS')
       needPhase(s, 'e2')
+      if (s.e2.planSent) break
       s.e2.planSent = true
+      // Erst jetzt beginnen Uhr und Sauerstoffverlust. Bis dahin liest die Brücke in Ruhe ihr Protokoll.
+      s.phaseStartedAt = now
+      s.pausedMs = 0
+      if (s.pausedAt) s.pausedAt = now
       log(s, now, 'Brücke hat den verschlüsselten Bauplan an Maschinenraum gesendet.', 'info')
       break
     case 'e2Build': {
@@ -551,9 +601,14 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
       const mod = MODULES.find((m) => m.id === action.module)
       if (!mod) throw new RuleError('Unbekanntes Modul.')
       need(s, actor, mod.owner)
-      const spec = PIECE_SPECS[mod.kind]
-      const ok = spec.shape === action.shape && spec.dims.length === action.dims.length && spec.dims.every((d, i) => Math.abs(d - action.dims[i]) < 0.051)
-      s.e2.built[action.module] = { shape: action.shape, dims: action.dims, ok, by: actor }
+      if (s.e2.repaired) throw new RuleError('Das Hitzeschild ist bereits fertig.')
+      const { points } = action
+      const onPlate = (p: unknown) => Array.isArray(p) && p.length === 2 && p[0] >= 0 && p[0] <= PLATE.w && p[1] >= 0 && p[1] <= PLATE.h
+      if (!Array.isArray(points) || points.length < 3 || points.length > 4 || !points.every(onPlate)) throw new RuleError('Ein Teil braucht 3 oder 4 Ecken auf der Platte.')
+      const ok = fitsPiece(mod.kind, points)
+      s.e2.built[action.module] = { points, ok, by: actor }
+      // Ein neu geschnittenes, falsches Teil kann nicht im Rahmen bleiben.
+      if (!ok) delete s.e2.placed[action.module]
       break
     }
     case 'e2Reject':

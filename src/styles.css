@@ -231,11 +231,42 @@ dialog.confirm::backdrop { background: rgb(0 0 0 / .7); }
 .frame { width: 100%; max-width: 640px; background: var(--field); border: 2px solid var(--accent); border-radius: 4px; cursor: crosshair; display: block; }
 .grid-line { stroke: #2a3f55; stroke-width: .02; }
 .target-img { margin: 0; max-width: 300px; }
+.benches { margin-bottom: 0; }
+.benches .done { color: var(--good); font-weight: 700; }
+.plate { width: 100%; max-width: 760px; display: block; border: 1px solid var(--line-strong); border-radius: 5px; cursor: crosshair; touch-action: none; user-select: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1), 0 8px 22px rgb(0 0 0 / .4); }
+.plate.locked { cursor: default; touch-action: auto; }
+.plate-line { stroke: rgb(12 20 28 / .34); stroke-width: .025; }
+.plate-line.bold { stroke: rgb(12 20 28 / .7); stroke-width: .04; }
+.plate text { font-family: var(--display); font-weight: 600; pointer-events: none; }
+.plate-no { font-size: .42px; fill: rgb(226 236 245 / .72); }
+.plate-size { font-size: .62px; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgb(12 20 28 / .85); stroke-width: .16; }
+.piece { fill: rgb(245 176 76 / .3); stroke: var(--accent); stroke-width: .07; stroke-linejoin: round; }
+.piece.cut { fill: #05080c; stroke: #ff9c4a; stroke-width: .05; }
+.cut-line { fill: none; stroke: #fff3d6; stroke-width: .16; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 .25px #ff8a2b); animation: cut .9s linear forwards; }
+@keyframes cut { to { stroke-dashoffset: 0; } }
+.corner { cursor: grab; outline: none; }
+.corner circle { fill: #0b1622; stroke: var(--accent); stroke-width: .08; }
+.corner circle { r: .34px; }
+.corner text { font-size: .46px; fill: #fff; text-anchor: middle; dominant-baseline: central; }
+.corner.active circle, .corner:focus-visible circle { fill: var(--accent); stroke: #fff; }
+.measure { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; min-height: 3.1em; }
+.measure span { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.measure b { font-weight: 600; white-space: nowrap; }
+.hint { flex: 1 1 260px; }
+/* Am Handy ist die Platte klein, Schrift und Ecken müssen trotzdem lesbar und greifbar sein. */
+@media (max-width: 620px) {
+  .plate-no { font-size: .72px; }
+  .plate-size { font-size: 1.05px; stroke-width: .24; }
+  .corner circle { r: .62px; }
+  .corner text { font-size: .84px; }
+}
+.routing { max-width: 560px; }
+.routing tbody th { font-weight: 600; white-space: nowrap; }
 .target-img svg { width: 100%; display: block; }
 .target-img figcaption { color: var(--muted); font-size: .8rem; }
 .tray { display: flex; flex-wrap: wrap; gap: 8px; }
 .tray-item { display: flex; flex-direction: column; gap: 4px; align-items: center; }
-.tray-item > button:first-child { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font: inherit; font-size: .75rem; padding: 4px; width: 76px; cursor: pointer; }
+.tray-item > button:first-child { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font: inherit; font-size: .75rem; padding: 4px; width: 86px; cursor: pointer; }
 .tray-item > button:first-child svg { width: 100%; display: block; }
 .tray-item.selected > button:first-child { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .radar { width: 100%; max-width: 720px; background: radial-gradient(circle at 50% 50%, #0d1d2b, #04080d 85%); border: 1px solid var(--line); border-radius: 4px; display: block; }

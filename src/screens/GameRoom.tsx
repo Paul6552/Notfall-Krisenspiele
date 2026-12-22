@@ -9,6 +9,8 @@ import { E7 } from '../events/E7'
 import { Lessons } from '../events/Lessons'
 import type { PanelProps } from '../events/types'
 import { PHASE_INFO, ROLES, SHIP_LABELS, TOTAL_MINUTES, formatDuration } from '../game/content/flugZumMars'
+import { notStarted, oxygenOut } from '../game/status'
+import { GM } from '../game/types'
 import type { Action, RoleId, ShipStatus, View } from '../game/types'
 import { ShipScene } from '../ship/Ship'
 import { Chat } from './Chat'
@@ -24,7 +26,7 @@ const GAUGES: { key: keyof ShipStatus; unit: string; max: number }[] = [
 export function StatusBar({ view, offset = 0 }: { view: View; offset?: number }) {
   const now = useNow(offset)
   const info = PHASE_INFO[view.phase]
-  const elapsed = (view.pausedAt ?? now) - view.phaseStartedAt - view.pausedMs
+  const elapsed = notStarted(view) ? 0 : (view.pausedAt ?? now) - view.phaseStartedAt - view.pausedMs
   const over = info.minutes > 0 && elapsed > info.minutes * 60_000
   return (
     <div className="statusbar">
@@ -116,6 +118,7 @@ export function Banners({ view }: { view: View }) {
     <>
       {view.pausedAt && <Notice tone="warn">Die Übung ist pausiert. Die Uhr steht, bis die Spielleitung fortsetzt.</Notice>}
       {view.failure && <Notice tone="bad"><strong>Mission gescheitert.</strong> {view.failure} Die Spielleitung entscheidet, wie es weitergeht.</Notice>}
+      {view.me !== GM && oxygenOut(view) && <Notice tone="bad"><strong>Der Sauerstoff ist aufgebraucht.</strong> Die Spielleitung entscheidet, wie es weitergeht. Arbeitet bis dahin weiter.</Notice>}
       {rule && <Notice tone="warn">{rule}</Notice>}
     </>
   )

@@ -66,12 +66,17 @@ export interface ShipStatus {
   timeBuffer: number
 }
 
-export type ShapeKind = 'triangle' | 'square' | 'parallelogram'
 export type PieceKind = 'L' | 'M' | 'S' | 'Q' | 'P'
 
+/** Formen je Modul und Größe, verschlüsselt oder entschlüsselt. */
+export interface CipherPlan {
+  kinds: PieceKind[]
+  size: number
+}
+
 export interface BuiltPiece {
-  shape: ShapeKind
-  dims: number[]
+  /** Ecken auf der Metallplatte in cm. Fehlt in Spielständen aus älteren Versionen. */
+  points?: [number, number][]
   ok: boolean
   by: string
 }
@@ -121,6 +126,8 @@ export interface GameState {
     built: Record<string, BuiltPiece>
     placed: Record<string, Placement>
     repaired: boolean
+    /** Wie viele Prozentpunkte Sauerstoff durch das Leck schon entwichen sind. */
+    oxygenLost?: number
   }
   e3: {
     pos: { x: number; y: number }
@@ -155,7 +162,9 @@ export interface Docs {
   e1Targets?: string[]
   e2CipherShift?: number
   e2PlanText?: string[]
-  e2Cipher?: string[]
+  e2CipherPlan?: CipherPlan
+  /** Verteilerliste: welche Werkbank welches Modul baut. Nur für das Kommunikationsdeck. */
+  e2Routing?: { no: string; owner: RoleId; bench: string; id: string }[]
   e2Solution?: { kind: PieceKind; pts: [number, number][] }[]
   e3Map?: string[]
   e3Sensors?: { sector: string; values: number[] }[]
@@ -187,6 +196,8 @@ export type Action =
   | { type: 'resume' }
   | { type: 'adjustShip'; key: keyof ShipStatus; delta: number }
   | { type: 'clearFailure' }
+  | { type: 'addOxygen'; amount: number }
+  | { type: 'endMission' }
   | { type: 'inject'; text: string; label: string; to: string }
   | { type: 'flagViolation' }
   | { type: 'chat'; to: string; text: string }
@@ -195,7 +206,7 @@ export type Action =
   | { type: 'e1Mark'; q: number; ok: boolean }
   | { type: 'e1Decide'; go: boolean }
   | { type: 'e2SendPlan' }
-  | { type: 'e2Build'; module: string; shape: ShapeKind; dims: number[] }
+  | { type: 'e2Build'; module: string; points: [number, number][] }
   | { type: 'e2Reject'; module: string }
   | { type: 'e2Place'; module: string; placement: Placement }
   | { type: 'e2Remove'; module: string }

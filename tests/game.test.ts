@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEVICES, E3_MAP, E3_MAX_ENERGY, E3_STORM_SECTORS, E3_SENSORS, E3_THRESHOLD, LANDING_CODE, MODULES, PIECE_SPECS, PLAY_PHASES, PHASE_INFO, TOTAL_MINUTES,
+  DEVICES, E2_IMPACT_HULL, E3_MAP, E3_MAX_ENERGY, E3_STORM_SECTORS, E3_SENSORS, E3_THRESHOLD, LANDING_CODE, MODULES, PIECE_SPECS, PLAN_MODULES, PLAN_SIZES, PLATE, planLines, PLAY_PHASES, PHASE_INFO, TOTAL_MINUTES, TRUE_SIZE,
 } from '../src/game/content/flugZumMars'
 import { cutsceneFor, upcomingScene } from '../src/game/content/cutscenes'
-import { shiftText } from '../src/game/cipher'
+import { decryptPlan, encryptPlan, MAX_KEY, scrambledLines } from '../src/game/cipher'
 import { isEmojiOnly } from '../src/game/emoji'
-import { CM_PER_UNIT, FRAME_H, FRAME_W, piecePolygon, polygonArea, shieldCoverage } from '../src/game/geometry'
+import { CM_PER_UNIT, cornerOrder, fitsPiece, FRAME_H, FRAME_W, measure, piecePolygon, polygonArea, shieldCoverage } from '../src/game/geometry'
 import { project } from '../src/game/projection'
 import { advanceWarnings, canStart, stormReportCorrect, createGame, joinTeam, makeGameCode, pauseAfterHostReturn, reduce, setHostTeam, tick, totalKw, upgradeGame } from '../src/game/reducer'
-import { restartLeft, sendWait, shieldGap } from '../src/game/status'
+import { lineCut, oxygenOut, restartLeft, sendWait, shieldGap } from '../src/game/status'
 import { ALL, GM, RuleError, ROLE_IDS } from '../src/game/types'
 import type { Action, GameState, PieceKind, Placement } from '../src/game/types'
-import { solveShield } from './solveShield'
+import type { Pt } from '../src/game/geometry'
+import { drawPiece, solveShield } from './solveShield'
 
 function setup(teams: number, cutscenes = false) {
   let s = createGame({ code: 'ARES-TEST01', teamCount: teams, now: 0, settings: { cutscenes } })
@@ -182,17 +183,14 @@ describe('Hitzeschild', () => {
     const solution = solveShield()
     expect(solution).not.toBeNull()
     let s = toPhase(setup(6), 'e2')
-    for (const m of MODULES) {
-      const spec = PIECE_SPECS[m.kind]
-      s = reduce(s, { type: 'e2Build', module: m.id, shape: spec.shape, dims: spec.dims }, owner(s, m.owner), 5)
-    }
+    for (const m of MODULES) s = reduce(s, { type: 'e2Build', module: m.id, points: drawPiece(m.kind) }, owner(s, m.owner), 5)
     for (const m of MODULES) s = reduce(s, { type: 'e2Place', module: m.id, placement: solution![m.id] }, owner(s, 'S1'), 6)
     expect(s.e2.repaired).toBe(true)
   })
   it('lehnt falsche Maße beim Einbau ab', () => {
     let s = toPhase(setup(6), 'e2')
     const m = MODULES[0]
-    s = reduce(s, { type: 'e2Build', module: m.id, shape: 'triangle', dims: [11, 8.5] }, owner(s, m.owner), 5)
+    s = reduce(s, { type: 'e2Build', module: m.id, points: [[0, 0], [11, 0], [5.5, 6.5]] }, owner(s, m.owner), 5)
     const placement: Placement = { x: 0, y: 0, rot: 0, flip: false }
     expect(() => reduce(s, { type: 'e2Place', module: m.id, placement }, owner(s, 'S1'), 6)).toThrow(/Maße/)
   })
@@ -200,10 +198,222 @@ describe('Hitzeschild', () => {
     const p = { x: 0, y: 0, rot: 0, flip: false }
     expect(shieldCoverage([piecePolygon('L', p), piecePolygon('L', p)]).overlaps).toBeGreaterThan(0)
   })
-  it('Verschlüsselung lässt sich zurückdrehen', () => {
-    const line = 'S4-1 GROSSES DREIECK BASIS 12,0 CM'
-    expect(shiftText(shiftText(line, 7), -7)).toBe(line)
-    expect(shiftText(line, 7)).not.toBe(line)
+  it('Der Bauplan nennt genau die Maße, die beim Bauen geprüft werden', () => {
+    expect(PLAN_MODULES.map((m) => m.no)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1))
+    planLines().forEach((line, i) => {
+      const { label, dims } = PIECE_SPECS[PLAN_MODULES[i].kind]
+      expect(line).toContain(`MODUL ${String(i + 1).padStart(2, '0')} ${label.toUpperCase()} `)
+      expect(line).not.toMatch(/S[234]-/) // Der Plan verrät nicht, wer das Teil baut.
+      expect([...line.slice(8).matchAll(/\d+(,\d+)?/g)].map((m) => Number(m[0].replace(',', '.')))).toEqual(dims)
+    })
+  })
+  it('Nur der richtige Code ergibt den Bauplan, jeder andere einen glaubwürdigen Täuschplan', () => {
+    const kinds = PLAN_MODULES.map((m) => m.kind)
+    const real = planLines()
+    const form = /^MODUL \d\d (GROSSES DREIECK|MITTLERES DREIECK|KLEINES DREIECK) BASIS [\d,]+ CM SCHENKEL [\d,]+ CM$|^MODUL \d\d QUADRAT SEITE [\d,]+ CM$|^MODUL \d\d PARALLELOGRAMM GRUNDSEITE [\d,]+ CM SEITE [\d,]+ CM WINKEL 45 GRAD$/
+    for (let key = 1; key <= MAX_KEY; key++) {
+      const cipher = encryptPlan(kinds, TRUE_SIZE, key, PLAN_SIZES.length)
+      const open = (k: number) => { const p = decryptPlan(cipher, k, PLAN_SIZES.length); return planLines(p.kinds, p.size) }
+      expect(open(key)).toEqual(real)
+      for (let k = 1; k <= MAX_KEY; k++) {
+        const lines = open(k)
+        for (const l of lines) expect(l).toMatch(form)
+        if (k !== key) expect(lines.filter((l, i) => l !== real[i]).length).toBeGreaterThanOrEqual(5)
+      }
+    }
+    expect(scrambledLines(14).join()).not.toMatch(/DREIECK|QUADRAT/)
+  })
+})
+
+describe('Schneidetisch', () => {
+  const kinds = Object.keys(PIECE_SPECS) as PieceKind[]
+  /** So zeichnet jemand, der nur die genannten Maße kennt: Basis waagrecht, Ecken auf 2,5 mm gerundet. */
+  const fromDims = (kind: PieceKind): Pt[] => {
+    const [a, b] = PIECE_SPECS[kind].dims
+    const r = (v: number) => Math.round(v * 4) / 4
+    if (kind === 'Q') return [[0, 0], [a, 0], [a, a], [0, a]]
+    if (kind === 'P') return [[0, 0], [a, 0], [r(a + b * Math.SQRT1_2), r(b * Math.SQRT1_2)], [r(b * Math.SQRT1_2), r(b * Math.SQRT1_2)]]
+    return [[0, 0], [a, 0], [r(a / 2), r(Math.sqrt(b * b - (a * a) / 4))]]
+  }
+  it('Jedes Teil lässt sich allein aus den Maßen des Bauplans zeichnen', () => {
+    for (const k of kinds) expect(fitsPiece(k, fromDims(k)), k).toBe(true)
+  })
+  it('Lage, Drehung, Spiegelung und Reihenfolge der Ecken sind egal', () => {
+    for (const k of kinds) {
+      const p = drawPiece(k)
+      expect(fitsPiece(k, [...p].reverse())).toBe(true)
+      expect(fitsPiece(k, [p[1], p[0], ...p.slice(2)])).toBe(true) // über Kreuz gesetzt
+      expect(fitsPiece(k, p.map(([x, y]): Pt => [y, x]))).toBe(true)
+      const [c, s] = [Math.cos(0.4), Math.sin(0.4)]
+      expect(fitsPiece(k, p.map(([x, y]): Pt => [x * c - y * s + 5, x * s + y * c]))).toBe(true)
+    }
+  })
+  it('Falsche Form oder Größe passt nicht, auch nicht um einen Rasterschritt', () => {
+    for (const k of kinds) for (const other of kinds) if (k !== other) expect(fitsPiece(k, drawPiece(other)), `${k}/${other}`).toBe(false)
+    for (const k of kinds) expect(fitsPiece(k, drawPiece(k).map(([x, y], i): Pt => (i ? [x, y] : [x - 0.25, y])))).toBe(false)
+    // Raute mit richtigen Seiten, aber falschem Winkel
+    expect(fitsPiece('Q', [[0, 0], [4.25, 0], [5.72, 3.99], [1.47, 3.99]])).toBe(false)
+  })
+  it('Seiten und Winkel der Anzeige stimmen', () => {
+    const p = drawPiece('P')
+    const { sides, angles } = measure(cornerOrder(p).map((i) => p[i]))
+    expect(sides.map((v) => v.toFixed(2)).sort()).toEqual(['4.24', '4.24', '6.00', '6.00'])
+    expect(angles.map(Math.round).sort((a, b) => a - b)).toEqual([45, 45, 135, 135])
+  })
+  it('Auch das größte Teil aus einem Täuschplan passt auf die Platte', () => {
+    const big = Math.max(...PLAN_SIZES)
+    expect(PLATE.w).toBeGreaterThanOrEqual(big)
+    expect(PLATE.h).toBeGreaterThanOrEqual(big / 2)
+  })
+  it('nimmt nur 3 oder 4 Ecken auf der Platte an, ein falsches Teil fliegt aus dem Rahmen', () => {
+    let s = toPhase(setup(6), 'e2')
+    const m = MODULES[0]
+    const build = (points: unknown) => reduce(s, { type: 'e2Build', module: m.id, points: points as Pt[] }, owner(s, m.owner), 5)
+    for (const bad of [undefined, [], [[0, 0], [1, 1]], [[0, 0], [1, 1], [99, 1]], [[0, 0], [1, 1], [Number.NaN, 1]]]) expect(() => build(bad)).toThrow(RuleError)
+    s = build(drawPiece(m.kind))
+    s = reduce(s, { type: 'e2Place', module: m.id, placement: { x: 0, y: 0, rot: 0, flip: false } }, owner(s, 'S1'), 6)
+    s = build([[0, 0], [5, 0], [5, 5]])
+    expect(s.e2.built[m.id].ok).toBe(false)
+    expect(s.e2.placed[m.id]).toBeUndefined()
+  })
+})
+
+describe('Zerstörte Leitung in Ereignis 2', () => {
+  const say = (s: GameState, from: string, to: string) => reduce(s, { type: 'chat', to, text: 'Modul 07' }, from, 5)
+  it('Maschinenraum erreicht die Werkstätten nur über das Kommunikationsdeck', () => {
+    const s = toPhase(setup(7), 'e2')
+    const s6 = owner(s, 'S6')
+    for (const r of ['S2', 'S3', 'S4'] as const) {
+      expect(() => say(s, s6, owner(s, r))).toThrow(/Kommunikationsdeck/)
+      expect(() => say(s, owner(s, r), s6)).toThrow(/Kommunikationsdeck/)
+      expect(say(s, owner(s, 'S5'), owner(s, r)).chat).toHaveLength(1)
+      expect(say(s, owner(s, r), ALL).chat).toHaveLength(1)
+    }
+    expect(() => say(s, s6, ALL)).toThrow(/Kommunikationsdeck/)
+    for (const to of [owner(s, 'S5'), owner(s, 'LS'), owner(s, 'S1'), GM]) expect(say(s, s6, to).chat).toHaveLength(1)
+  })
+  it('gilt nur, bis das Hitzeschild sitzt, und nur in Ereignis 2', () => {
+    const s = toPhase(setup(7), 'e2')
+    const [from, to] = [owner(s, 'S6'), owner(s, 'S3')]
+    expect(lineCut(s, from, to)).toBe(true)
+    expect(lineCut({ ...s, e2: { ...s.e2, repaired: true } }, from, to)).toBe(false)
+    expect(lineCut({ ...s, phase: 'e1' }, from, to)).toBe(false)
+  })
+  it.each([2, 3, 4, 5, 6, 7])('mit %i Teams kommt jedes Team an alle Informationen', (n) => {
+    const s = toPhase(setup(n), 'e2')
+    const s5 = owner(s, 'S5')
+    expect(s5).not.toBe(owner(s, 'S6'))
+    expect(lineCut(s, owner(s, 'S6'), s5)).toBe(false)
+    for (const r of ['S2', 'S3', 'S4'] as const) expect(lineCut(s, s5, owner(s, r))).toBe(false)
+  })
+  it('Nur das Kommunikationsdeck bekommt die Verteilerliste', () => {
+    const s = toPhase(setup(7), 'e2')
+    const list = project(s, owner(s, 'S5')).docs.e2Routing!
+    expect(list).toHaveLength(14)
+    expect(list[0]).toEqual({ no: 'Modul 01', owner: 'S3', bench: '3', id: 'S3-3' })
+    for (const r of ['LS', 'S1', 'S2', 'S3', 'S4', 'S6'] as const) expect(project(s, owner(s, r)).docs.e2Routing).toBeUndefined()
+  })
+})
+
+describe('Sauerstoff aufgebraucht', () => {
+  const empty = (phase: GameState['phase'] = 'e2', films = false) => {
+    const s = toPhase(setup(7), phase)
+    return { ...s, settings: { ...s.settings, cutscenes: films }, ship: { ...s.ship, oxygen: 0 } }
+  }
+  it('Die Spielleitung kann Sauerstoff geben, das Leck läuft weiter', () => {
+    let s = toPhase(setup(7), 'e2')
+    s = reduce(s, { type: 'e2SendPlan' }, owner(s, 'LS'), 0)
+    s = tick(s, 30 * 60_000)
+    expect(oxygenOut(s)).toBe(true)
+    expect(() => reduce(s, { type: 'addOxygen', amount: 25 }, owner(s, 'LS'), 5)).toThrow(/Spielleitung/)
+    s = reduce(s, { type: 'addOxygen', amount: 25 }, GM, 30 * 60_000)
+    expect(s.ship.oxygen).toBe(25)
+    expect(oxygenOut(s)).toBe(false)
+    expect(tick(s, 33 * 60_000).ship.oxygen).toBe(15)
+    expect(oxygenOut(tick(s, 38 * 60_000))).toBe(true)
+  })
+  it('Die Spielleitung kann das Spiel beenden: Film des Scheiterns, Abspann, Lessons Learned', () => {
+    let s = reduce(empty('e2', true), { type: 'endMission' }, GM, 1000)
+    expect(s.phase).toBe('lessons')
+    expect(s.failure).toMatch(/Sauerstoff/)
+    expect(s.cutscene).toMatchObject({ scene: 'failure', released: false })
+    s = reduce(s, { type: 'releaseCutscene' }, GM, 20_000)
+    expect(s.cutscene).toMatchObject({ scene: 'credits', released: false })
+  })
+  it('Danach können alle wieder schreiben, egal in welchem Ereignis Schluss war', () => {
+    for (const phase of ['e2', 'e3', 'e4', 'e6'] as const) {
+      const s = reduce(empty(phase), { type: 'endMission' }, GM, 9)
+      expect(s.comms).toMatchObject({ emojiOnly: false, silence: false })
+      expect(reduce(s, { type: 'chat', to: ALL, text: 'Was lief gut?' }, owner(s, 'S4'), 10).chat.at(-1)!.text).toBe('Was lief gut?')
+    }
+  })
+  it('Beenden geht nur ohne Sauerstoff und nur für die Spielleitung', () => {
+    const s = empty()
+    expect(() => reduce(s, { type: 'endMission' }, owner(s, 'LS'), 5)).toThrow(/Spielleitung/)
+    expect(() => reduce({ ...s, ship: { ...s.ship, oxygen: 1 } }, { type: 'endMission' }, GM, 5)).toThrow(/noch Sauerstoff/)
+  })
+})
+
+describe('Leck in Ereignis 2', () => {
+  const min = 60_000
+  const start = () => {
+    const s = toPhase(setup(6), 'e2')
+    return reduce(s, { type: 'e2SendPlan' }, owner(s, 'LS'), 0)
+  }
+  it('beginnt erst, wenn die Brücke den Bauplan sendet, und zählt dann volle 30 Minuten', () => {
+    let s = toPhase(setup(6), 'e2')
+    expect(tick(s, 20 * min)).toBe(s)
+    s = reduce(s, { type: 'e2SendPlan' }, owner(s, 'LS'), 20 * min)
+    expect(s.phaseStartedAt).toBe(20 * min)
+    expect(tick(s, 20 * min)).toBe(s)
+    expect(tick(s, 35 * min).ship.oxygen).toBe(50)
+    expect(tick(s, 50 * min).ship.oxygen).toBe(0)
+    // Ein zweites Senden startet die Uhr nicht neu.
+    expect(reduce(s, { type: 'e2SendPlan' }, owner(s, 'LS'), 30 * min).phaseStartedAt).toBe(20 * min)
+  })
+  it('Sendet die Spielleitung in einer Pause, zählt erst die Zeit nach dem Fortsetzen', () => {
+    let s = reduce(toPhase(setup(6), 'e2'), { type: 'pause' }, GM, 5 * min)
+    s = reduce(s, { type: 'e2SendPlan' }, GM, 10 * min)
+    s = reduce(s, { type: 'resume' }, GM, 12 * min)
+    expect(tick(s, 12 * min).ship.oxygen).toBe(100)
+    expect(tick(s, 27 * min).ship.oxygen).toBe(50)
+  })
+  it('Der Einschlag beschädigt die Hülle', () => {
+    const before = toPhase(setup(6), 'e1')
+    expect(before.ship.hull).toBe(100)
+    expect(reduce(before, { type: 'advance' }, GM, 9).ship.hull).toBe(100 - E2_IMPACT_HULL)
+  })
+  it('Der Sauerstoff sinkt laufend und ist nach 30 Minuten bei 0, die Meldung kommt einmal', () => {
+    let s = start()
+    const seen: number[] = []
+    for (let t = 0; t <= 31 * min; t += 1000) {
+      s = tick(s, t)
+      if (t % (10 * min) === 0) seen.push(s.ship.oxygen)
+      if (t === 30 * min - 1000) expect(s.ship.oxygen).toBe(1)
+    }
+    expect(seen).toEqual([100, 67, 34, 0])
+    expect(s.ship.oxygen).toBe(0)
+    expect(s.log.filter((l) => l.text.includes('aufgebraucht'))).toHaveLength(1)
+  })
+  it('steht in der Pause und nach der Reparatur still', () => {
+    let s = tick(start(), 6 * min)
+    expect(s.ship.oxygen).toBe(80)
+    s = reduce(s, { type: 'pause' }, GM, 6 * min)
+    expect(tick(s, 20 * min).ship.oxygen).toBe(80)
+    s = reduce(s, { type: 'resume' }, GM, 20 * min)
+    expect(tick(s, 20 * min).ship.oxygen).toBe(80)
+    expect(tick(s, 23 * min).ship.oxygen).toBe(70)
+    const fixed = { ...s, e2: { ...s.e2, repaired: true } }
+    expect(tick(fixed, 40 * min)).toBe(fixed)
+  })
+  it('beginnt erst nach den Filmen und übernimmt Korrekturen der Spielleitung', () => {
+    const film = { id: 1, scene: 'impact' as const, title: '', subtitle: '', tone: 'bad' as const, at: 0, seconds: 3600, released: false }
+    const held = { ...start(), cutscene: film }
+    expect(tick(held, 10 * min)).toBe(held)
+    let s = tick(start(), 15 * min)
+    expect(s.ship.oxygen).toBe(50)
+    s = reduce(s, { type: 'adjustShip', key: 'oxygen', delta: 5 }, GM, 15 * min)
+    expect(tick(s, 18 * min).ship.oxygen).toBe(45)
   })
 })
 
@@ -765,14 +975,14 @@ describe('Rollenfilter', () => {
   })
   it('Bauplan im Klartext nur für die Brücke, Maschinenraum bekommt ihn verschlüsselt und ohne Schlüssel', () => {
     let s = toPhase(setup(7), 'e2')
-    expect(project(s, owner(s, 'S6')).docs.e2Cipher).toBeUndefined()
+    expect(project(s, owner(s, 'S6')).docs.e2CipherPlan).toBeUndefined()
     s = reduce(s, { type: 'e2SendPlan' }, owner(s, 'LS'), 5)
     const v = project(s, owner(s, 'S6'))
     expect(v.docs.e2PlanText).toBeUndefined()
-    expect(v.docs.e2Cipher![0]).not.toContain('DREIECK')
+    expect(v.docs.e2CipherPlan!.kinds).not.toEqual(PLAN_MODULES.map((m) => m.kind))
     expect(v.docs.e2CipherShift).toBeUndefined()
     expect(JSON.stringify(v)).not.toContain('cipherShift')
-    expect(project(s, owner(s, 'S4')).docs.e2Cipher).toBeUndefined()
+    expect(project(s, owner(s, 'S4')).docs.e2CipherPlan).toBeUndefined()
   })
   it('Karte nur für die Brücke, Sturm erst nach der Analyse', () => {
     let s = toPhase(setup(7), 'e3')

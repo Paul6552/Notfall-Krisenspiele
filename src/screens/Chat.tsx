@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { E6_INJECTS } from '../game/content/flugZumMars'
 import { teamName } from '../game/reducer'
+import { lineCut } from '../game/status'
 import { ALL, GM } from '../game/types'
 import type { Action, ChatMsg, View } from '../game/types'
 import { timeOf } from '../events/Lessons'
@@ -50,10 +51,14 @@ export function Chat({ view, act }: { view: View; act: (a: Action) => void }) {
   const from = (m: ChatMsg) => (m.kind === 'inject' ? m.fromLabel ?? 'Unbekannt' : m.kind === 'system' ? 'System' : teamName(view, m.from))
   const send = () => {
     if (!text.trim()) return
-    act(disguised ? { type: 'inject', text, label: sender.trim(), to } : { type: 'chat', to, text })
+    act(disguised ? { type: 'inject', text, label: sender.trim(), to: dest } : { type: 'chat', to: dest, text })
     setText('')
   }
-  const targets = [{ id: ALL, name: 'Alle' }, ...view.teams.filter((t) => t.id !== view.me), ...(gm ? [] : [{ id: GM, name: 'Spielleitung' }])]
+  const everyone = [{ id: ALL, name: 'Alle' }, ...view.teams.filter((t) => t.id !== view.me), ...(gm ? [] : [{ id: GM, name: 'Spielleitung' }])]
+  // Ereignis 2: Wen die zerstörte Leitung abschneidet, der steht nicht zur Wahl. Zuerst kommt dann das Kommunikationsdeck.
+  const targets = everyone.filter((t) => !lineCut(view, view.me, t.id))
+  const cut = targets.length < everyone.length
+  const dest = targets.some((t) => t.id === to) ? to : (targets.find((t) => t.id === view.roleOwner.S5) ?? targets[0]).id
 
   return (
     <section className="chat card">
@@ -109,8 +114,9 @@ export function Chat({ view, act }: { view: View; act: (a: Action) => void }) {
           <p className="muted small">{disguised ? `Die Teams sehen „${sender.trim()}“ als Absender, nicht die Spielleitung. So spielt ihr Meldungen und Gerüchte ein.` : 'Ändert den Absender, um eine Meldung von außen einzuspielen, zum Beispiel „Unbekannter Sender“.'}</p>
         </div>
       )}
+      {cut && <p className="notice warn small">Direkte Leitung zerstört: {view.roleOwner.S6 === view.me ? 'Labor, Antrieb und Versorgung erreicht ihr' : 'Maschinenraum erreicht ihr'} nur über das Kommunikationsdeck ({teamName(view, view.roleOwner.S5 ?? '')}).</p>}
       <form className={`chat-form ${gm ? 'gm' : ''}`} onSubmit={(e) => { e.preventDefault(); send() }}>
-        <select aria-label="Empfänger" value={to} onChange={(e) => setTo(e.target.value)}>
+        <select aria-label="Empfänger" value={dest} onChange={(e) => setTo(e.target.value)}>
           {targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
         {gm

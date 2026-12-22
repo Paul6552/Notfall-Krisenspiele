@@ -5,7 +5,7 @@ export const FRAME_W = 8
 export const FRAME_H = 4
 export const CM_PER_UNIT = 3
 
-type Pt = [number, number]
+export type Pt = [number, number]
 
 const BASE: Record<PieceKind, Pt[]> = {
   L: [[0, 0], [4, 0], [2, 2]],
@@ -22,6 +22,46 @@ export function piecePolygon(kind: PieceKind, p: Placement): Pt[] {
   const minX = Math.min(...pts.map((q) => q[0]))
   const minY = Math.min(...pts.map((q) => q[1]))
   return pts.map(([x, y]): Pt => [x - minX + p.x, y - minY + p.y])
+}
+
+/** Reihenfolge der Ecken rund um die Mitte. So überkreuzen sich die Seiten nie, egal wie gezeichnet wurde. */
+export function cornerOrder(pts: Pt[]) {
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length
+  const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length
+  const angle = pts.map(([x, y]) => Math.atan2(y - cy, x - cx))
+  return pts.map((_, i) => i).sort((a, b) => angle[a] - angle[b])
+}
+
+const distance = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1])
+
+/** Seitenlängen (Ecke i bis i + 1) und Winkel in Grad. Die Ecken müssen der Reihe nach kommen. */
+export function measure(pts: Pt[]) {
+  const n = pts.length
+  return {
+    sides: pts.map((p, i) => distance(p, pts[(i + 1) % n])),
+    angles: pts.map((p, i) => {
+      const [a, b] = [pts[(i + n - 1) % n], pts[(i + 1) % n]]
+      const turn = Math.abs(Math.atan2(a[1] - p[1], a[0] - p[0]) - Math.atan2(b[1] - p[1], b[0] - p[0])) * (180 / Math.PI)
+      return turn > 180 ? 360 - turn : turn
+    }),
+  }
+}
+
+/** Erlaubte Abweichung beim Schneiden in cm. */
+export const CUT_TOLERANCE = 0.1
+
+/** Ist das gezeichnete Teil deckungsgleich mit dem verlangten? Lage, Drehung und Spiegelung sind egal. */
+export function fitsPiece(kind: PieceKind, drawn: Pt[]) {
+  const sorted = (pts: Pt[]) => cornerOrder(pts).map((i) => pts[i])
+  const want = sorted(piecePolygon(kind, { x: 0, y: 0, rot: 0, flip: false }).map(([x, y]): Pt => [x * CM_PER_UNIT, y * CM_PER_UNIT]))
+  const have = sorted(drawn)
+  const n = want.length
+  if (have.length !== n) return false
+  return [1, -1].some((dir) => want.some((_, shift) => {
+    const to = (i: number) => want[(((shift + dir * i) % n) + n) % n]
+    // Alle Abstände zwischen den Ecken stimmen, also auch Winkel und Diagonalen.
+    return have.every((p, i) => have.every((q, j) => Math.abs(distance(p, q) - distance(to(i), to(j))) < CUT_TOLERANCE))
+  }))
 }
 
 export const polygonArea = (pts: Pt[]) =>

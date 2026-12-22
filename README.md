@@ -34,9 +34,21 @@ Die Filme sind 3D-Szenen, die der Browser live zeichnet (three.js). Es gibt kein
 - Vor Ereignis 4 trifft ein Meteorit die Satellitenschüssel, vor Ereignis 5 steigt der Reaktor auf 410 kW, vor Ereignis 7 wartet die nervöse Crew auf der Brücke.
 - Nach der Landung feiert die Crew. Danach läuft in der Marsdämmerung der Abspann mit allen Organisationen. Erst dann beginnt „Lessons Learned“.
 
-Die Filme halten nicht an. Ist ein Film zu Ende, startet sofort der nächste oder das Ereignis, dessen Uhr erst ab dann läuft. Zwischen zwei Filmen ist das Spiel nicht zu sehen. Anhalten kann die Spielleitung nur im Spiel mit „Pausieren“. Einzige Ausnahme: Kommt die Spielleitung nach einem geschlossenen Browser zurück, ist die Übung pausiert. Ein laufender Film bleibt dann am Ende stehen, bis sie dort „Fortsetzen“ drückt. Jede Person kann einen Film für sich überspringen und sieht dann das Schlussbild mit leiser Musik, bis der Film bei allen zu Ende ist. Die Spielleitung kann die Filme in der Lobby abschalten.
+Die Filme halten nicht an. Ist ein Film zu Ende, startet sofort der nächste oder das Ereignis, dessen Uhr erst ab dann läuft. Zwischen zwei Filmen ist das Spiel nicht zu sehen. Anhalten kann die Spielleitung nur im Spiel mit „Pausieren“. Einzige Ausnahme: Kommt die Spielleitung nach einem geschlossenen Browser zurück, ist die Übung pausiert. Ein laufender Film bleibt dann am Ende stehen, bis sie dort „Fortsetzen“ drückt. Überspringt die Spielleitung einen Film, endet er sofort bei allen und der nächste Film oder das Ereignis beginnt. Überspringt ein Team, gilt das nur für sein Gerät: Es sieht das Schlussbild mit leiser Musik, bis der Film bei allen zu Ende ist. Die Spielleitung kann die Filme in der Lobby abschalten.
 
 Die Musik ist Orchester- und Filmmusik von Scott Buckley, geschnitten auf die Höhepunkte im Bild. Dazu kommt je Film eine eigene Geräuschspur. Gehören Filme zusammen, läuft die Musik durch oder blendet über. Vor dem Spiel prüft jede Person den Ton mit „Musik testen“: beim Beitritt, im Warteraum und in der Lobby der Spielleitung. Dort und in jedem Film lässt sich die Musik für das eigene Gerät ein- und ausschalten, die Spielleitung kann das nicht für andere festlegen. Die Lautstärke regelt jede Person am Betriebssystem. Browser spielen Ton erst nach einem Klick auf der Seite: Wer während eines Films neu lädt, hört ihn erst nach dem nächsten Klick.
+
+### Ereignis 2: Hüllenschaden
+
+Der Einschlag hat die Abschirmung des Bordfunks aufgerissen, ein unbekannter Sender hört mit. Deshalb ist der Bauplan verschlüsselt und der Code geht einen anderen Weg. Zerstört ist auch die direkte Leitung von Maschinenraum zu Labor, Antrieb und Versorgung.
+
+- **Brücke** sieht Zielbild, Bauplan und Entschlüsselungscode. Sie sendet den Plan an Maschinenraum und nennt den Code auf getrenntem Weg.
+- **Maschinenraum** stellt den Code ein. Jeder der 25 Codes ergibt einen Plan, der echt aussieht, aber nur einer ist richtig. Durchprobieren hilft deshalb nicht. Im Plan stehen nur neutrale Nummern wie „Modul 07“.
+- **Kommunikationsdeck** hat als Einziges die Verteilerliste: welche Werkbank welches Modul baut. Es gibt Form und Maße von Maschinenraum dorthin weiter. Im Funk des Spiels kann Maschinenraum die drei Werkstätten nicht direkt anschreiben, bis das Hitzeschild sitzt. Bei externer Kommunikation wirkt nur die Verteilerliste.
+- **Labor, Antrieb und Versorgung** zeichnen ihre Teile am Schneidetisch: Ecken setzen, ziehen, Seitenlängen und Winkel ablesen, ausschneiden. Bis 1 mm Abweichung ist erlaubt, Lage und Drehung sind egal.
+- **Außeneinsatz** baut die Teile ein. Falsch geschnittene Teile sieht nur er, er weist sie zurück.
+- **Schiffswerte:** Die Hülle verliert zu Beginn 20 % (`E2_IMPACT_HULL`). Uhr und Sauerstoffverlust beginnen erst, wenn die Brücke „Bauplan senden, Spiel beginnen“ drückt. 30 Minuten danach ist der Sauerstoff bei 0. Er bleibt stehen, sobald das Hitzeschild repariert ist. Filme und Pausen zählen nicht mit.
+- **Kein Sauerstoff mehr:** Bei 0 % wählt die Spielleitung unter „Ablauf“, in jedem Ereignis: 10, 25 oder 50 % nachgeben oder das Spiel beenden. Beim Beenden folgen der Film des Scheiterns, der Abspann und „Lessons Learned“.
 
 ### Ereignis 3: Ionensturm und Asteroidenfeld
 

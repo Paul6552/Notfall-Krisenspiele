@@ -1,7 +1,7 @@
 import {
-  DEVICES, E1_TARGETS, E3_MAP, E3_SENSORS, E5_GOALS, E7_FRAGMENTS, LANDING_CODE, planLines,
+  DEVICES, E1_TARGETS, E3_MAP, E3_SENSORS, E5_GOALS, benchNo, E7_FRAGMENTS, LANDING_CODE, moduleNo, PLAN_MODULES, PLAN_SIZES, planLines, TRUE_SIZE,
 } from './content/flugZumMars'
-import { shiftText } from './cipher'
+import { encryptPlan } from './cipher'
 import { SHIELD_TARGET } from './geometry'
 import { rolesOf, totalKw } from './reducer'
 import { ALL, GM, PHASES } from './types'
@@ -24,7 +24,8 @@ export function project(s: GameState, viewer: string): View {
   if (at('e2')) {
     if (has('LS')) docs.e2CipherShift = s.e2.cipherShift
     if (has('LS')) docs.e2PlanText = planLines()
-    if (has('S6') && s.e2.planSent) docs.e2Cipher = planLines().map((l) => shiftText(l, s.e2.cipherShift))
+    if (has('S6') && s.e2.planSent) docs.e2CipherPlan = encryptPlan(PLAN_MODULES.map((m) => m.kind), TRUE_SIZE, s.e2.cipherShift, PLAN_SIZES.length)
+    if (has('S5')) docs.e2Routing = PLAN_MODULES.map((m) => ({ no: moduleNo(m), owner: m.owner, bench: benchNo(m), id: m.id }))
     if (has('LS') || (has('S1') && s.e2.planSent)) docs.e2Solution = SHIELD_TARGET
   }
 

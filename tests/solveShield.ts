@@ -1,6 +1,10 @@
 import { MODULES } from '../src/game/content/flugZumMars'
-import { FRAME_H, FRAME_W, SHIELD_TARGET, piecePolygon } from '../src/game/geometry'
-import type { Placement } from '../src/game/types'
+import { CM_PER_UNIT, FRAME_H, FRAME_W, SHIELD_TARGET, piecePolygon } from '../src/game/geometry'
+import type { Pt } from '../src/game/geometry'
+import type { PieceKind, Placement } from '../src/game/types'
+
+/** So zeichnet eine Werkstatt das Teil richtig auf die Platte, 1 cm vom Rand. */
+export const drawPiece = (kind: PieceKind) => piecePolygon(kind, { x: 0, y: 0, rot: 0, flip: false }).map(([x, y]): Pt => [x * CM_PER_UNIT + 1, y * CM_PER_UNIT + 1])
 
 const key = (pts: number[][]) => pts.map((p) => p.join()).sort().join('|')
 

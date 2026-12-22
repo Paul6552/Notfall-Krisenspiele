@@ -118,7 +118,7 @@ function HostGame({ session }: { session: HostSession }) {
 
   return (
     <div>
-      <CutsceneOverlay cutscene={state.cutscene} teams={state.teams} roleOwner={state.roleOwner} paused={Boolean(state.pausedAt)} onResume={() => run({ type: 'resume' })} heading={PHASE_INFO[state.phase].title} />
+      <CutsceneOverlay cutscene={state.cutscene} teams={state.teams} roleOwner={state.roleOwner} paused={Boolean(state.pausedAt)} onResume={() => run({ type: 'resume' })} onSkip={() => run({ type: 'releaseCutscene' })} skipLabel="Für alle überspringen" heading={PHASE_INFO[state.phase].title} />
       <div inert={filmActive(state.cutscene)}>
       {warning}
       {bridgeView && (

@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
-import { E3_DIFFS, E3_MAP, E3_STORM_SECTORS, E5_START_KW, DEVICES, LANDING_CODE, MODULES, PIECE_SPECS, ROLES, SECTOR_CODES, SECTOR_ORDER } from '../src/game/content/flugZumMars'
+import { E3_DIFFS, E3_MAP, E3_STORM_SECTORS, E5_START_KW, DEVICES, LANDING_CODE, MODULES, PLATE, ROLES, SECTOR_CODES, SECTOR_ORDER } from '../src/game/content/flugZumMars'
 import { FRAME_H, FRAME_W } from '../src/game/geometry'
 import { AUTO_ORDER } from '../src/game/reducer'
 import type { RoleId } from '../src/game/types'
-import { solveShield } from '../tests/solveShield'
+import { drawPiece, solveShield } from '../tests/solveShield'
 
 const NET = '/?net=local'
 
@@ -82,6 +82,18 @@ async function clickSvg(page: Page, testId: string, fx: number, fy: number) {
   await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy)
 }
 
+const benchName = (m: (typeof MODULES)[number]) => `Werkbank ${m.id.split('-')[1]}`
+const partName = (m: (typeof MODULES)[number]) => `Teil ${ROLES[m.owner].section} ${m.id.split('-')[1]} auswählen`
+
+/** Zeichnet mit der Maus Ecke für Ecke auf die Platte und liefert das Teil. */
+async function cutPiece(p: Page, m: (typeof MODULES)[number], points: number[][]) {
+  await p.getByRole('tab', { name: benchName(m) }).click()
+  await p.getByTestId('cutting-plate').scrollIntoViewIfNeeded()
+  for (const [x, y] of points) await clickSvg(p, 'cutting-plate', x / PLATE.w, y / PLATE.h)
+  await p.getByRole('button', { name: 'Ausschneiden und liefern' }).click()
+  await expect(p.getByText('Geliefert', { exact: true })).toBeVisible()
+}
+
 for (const n of [2, 6, 7]) {
   test(`komplette Mission mit ${n} Teams`, async ({ context }) => {
     const errors: string[] = []
@@ -110,22 +122,30 @@ for (const n of [2, 6, 7]) {
     await next(/Ereignis 2/)
     p = await as('LS')
     const key = Number(await p.locator('.key').textContent())
-    await p.getByRole('button', { name: 'Bauplan senden' }).click()
+    await p.getByRole('button', { name: 'Bauplan senden, Spiel beginnen' }).click()
     p = await as('S6')
-    await p.getByLabel(/Schlüssel/).fill(String(key))
-    await expect(p.locator('.plan li').first()).toContainText('GROSSES DREIECK')
+    await expect(p.locator('.plan')).not.toContainText('DREIECK')
+    await p.getByLabel(/Entschlüsselungscode/).fill(String(key === 25 ? 24 : key + 1))
+    await expect(p.locator('.plan')).toContainText('GROSSES DREIECK') // Der falsche Code sieht genauso echt aus.
+    await p.getByLabel(/Entschlüsselungscode/).fill(String(key))
+    await expect(p.locator('.plan')).toContainText('MODUL 07 GROSSES DREIECK BASIS 12,0 CM SCHENKEL 8,5 CM')
+    if (n === 7) {
+      // Zerstörte Leitung: Die Werkstätten stehen Maschinenraum im Funk nicht zur Wahl, das Kommunikationsdeck schon.
+      const to = p.getByLabel('Empfänger')
+      await expect(to.locator('option')).toHaveText(['Organisation 1', 'Organisation 3', 'Organisation 7', 'Spielleitung'])
+      await expect(to.locator('option:checked')).toHaveText('Organisation 7')
+      await p.getByLabel('Nachricht').fill('Modul 07: großes Dreieck')
+      await p.getByRole('button', { name: 'Senden' }).click()
+      await expect((await as('S5')).getByText('Modul 07: großes Dreieck')).toBeVisible()
+    }
+    p = await as('S5')
+    await expect(p.getByRole('row', { name: /Modul 07/ })).toContainText('Versorgung1Offen')
     for (const role of ['S2', 'S3', 'S4'] as RoleId[]) {
       p = await as(role)
-      for (const m of MODULES.filter((x) => x.owner === role)) {
-        const spec = PIECE_SPECS[m.kind]
-        const form = p.locator('form.question', { hasText: `Modul ${m.id}` })
-        await form.getByRole('combobox').selectOption(spec.shape)
-        const inputs = form.getByRole('textbox')
-        for (let i = 0; i < spec.dims.length; i++) await inputs.nth(i).fill(String(spec.dims[i]).replace('.', ','))
-        await form.getByRole('button').click()
-        await expect(form.getByText('Geliefert')).toBeVisible()
-      }
+      for (const m of MODULES.filter((x) => x.owner === role)) await cutPiece(p, m, drawPiece(m.kind))
     }
+    p = await as('S5')
+    await expect(p.getByRole('row', { name: /Modul 07/ })).toContainText('Geliefert')
     p = await as('S1')
     const solution = solveShield()!
     let rot = 0
@@ -135,18 +155,18 @@ for (const n of [2, 6, 7]) {
     for (const m of MODULES) {
       const target = solution[m.id]
       if (n === 2 && m === last) {
-        await p.getByRole('button', { name: `Teil ${m.id} auswählen` }).click()
+        await p.getByRole('button', { name: partName(m) }).click()
         const wrong = { x: (target.x + FRAME_W / 2) % FRAME_W, y: target.y }
         await clickSvg(p, 'shield-frame', (wrong.x + 0.5) / FRAME_W, (wrong.y + 0.5) / FRAME_H)
         await expect(p.getByText('das Schild ist noch nicht dicht')).toBeVisible()
         await p.locator('[data-testid=shield-frame] polygon').last().click()
         await expect(p.getByText('das Schild ist noch nicht dicht')).toHaveCount(0)
       }
-      await p.getByRole('button', { name: `Teil ${m.id} auswählen` }).click()
+      await p.getByRole('button', { name: partName(m) }).click()
       while (rot !== target.rot) { await p.getByRole('button', { name: /Drehen/ }).click(); rot = (rot + 1) % 4 }
       if (flip !== target.flip) { await p.getByRole('button', { name: /Spiegeln/ }).click(); flip = target.flip }
       await clickSvg(p, 'shield-frame', (target.x + 0.5) / FRAME_W, (target.y + 0.5) / FRAME_H)
-      await expect(p.getByRole('button', { name: `Teil ${m.id} auswählen` })).toHaveCount(0)
+      await expect(p.getByRole('button', { name: partName(m) })).toHaveCount(0)
     }
     await expect(p.getByText('Hitzeschild repariert').first()).toBeVisible()
 
@@ -301,13 +321,15 @@ test('Filme laufen bei allen gleichzeitig, ohne Halt, und hängen vom Spielverla
   await expect(film).toContainText('Mission Red Planet')
   await expect(host.getByTestId('cutscene')).toBeVisible()
   await teams[1].getByRole('button', { name: 'Überspringen' }).click()
-  // Überspringen führt nur zum Standbild und gilt nur für das eigene Team. Freigeben muss niemand.
+  // Überspringt ein Team, führt das nur zum Standbild und gilt nur für das eigene Gerät. Freigeben muss niemand.
   await expect(teams[1].getByTestId('cutscene-wait')).toContainText('Gleich geht es weiter')
-  await expect(host.getByRole('button', { name: 'Überspringen' })).toBeVisible()
-  await host.getByRole('button', { name: 'Überspringen' }).click()
+  await expect(host.getByTestId('cutscene')).toContainText('Mission Red Planet')
+  // Überspringt die Spielleitung, startet der nächste Film sofort und bei allen.
+  await host.getByRole('button', { name: 'Für alle überspringen' }).click()
+  for (const p of [host, ...teams]) await expect(p.getByTestId('cutscene')).toContainText('Startvorbereitung', { timeout: 2000 })
+  await expect(host.getByTestId('cutscene-wait')).toHaveCount(0)
   await expect(host.getByRole('button', { name: /Weiter für alle|Fortsetzen/ })).toHaveCount(0)
-  // Die Filme gehen von selbst ineinander über, danach beginnt das Ereignis.
-  await expect(film).toContainText('Startvorbereitung', { timeout: 15_000 })
+  // Ohne Überspringen gehen die Filme von selbst ineinander über, danach beginnt das Ereignis.
   await expect(film).toContainText('GO oder NO-GO?', { timeout: 15_000 })
   await gone()
   await expect(teams[1].getByTestId('phase-title')).toHaveText(/Ereignis 1/)
@@ -336,11 +358,16 @@ test('Filme laufen bei allen gleichzeitig, ohne Halt, und hängen vom Spielverla
   await expect(teams[0].getByTestId('cutscene')).toContainText('METEORITEN VORAUS')
   expect(await teams[0].evaluate(() => (window as unknown as { seen: unknown }).seen)).toEqual({ wait: 0, gap: 0 })
   await expect(host.getByTestId('cutscene')).toContainText('WIR SIND GETROFFEN', { timeout: 30_000 })
-  await host.getByRole('button', { name: 'Überspringen' }).click()
+  await teams[1].getByRole('button', { name: 'Überspringen' }).click()
   // Das Wartebild zeigt weiter den Film, und das Spiel dahinter ist nicht bedienbar
-  await expect(host.locator('.film canvas, .film img.on').first()).toBeVisible()
-  await expect(host.locator('[inert]')).toHaveCount(1)
-  await gone()
+  await expect(teams[1].locator('.film canvas, .film img.on').first()).toBeVisible()
+  await expect(teams[1].locator('[inert]')).toHaveCount(1)
+  // Nach dem letzten Film beginnt das Ereignis sofort, ohne Titelkarte. Der Film liefe sonst noch rund 20 Sekunden.
+  await host.getByRole('button', { name: 'Für alle überspringen' }).click()
+  for (const p of [host, ...teams]) {
+    await expect(p.getByTestId('cutscene')).toHaveCount(0, { timeout: 2000 })
+    await expect(p.locator('.cut-wrap')).toHaveCount(0, { timeout: 2000 })
+  }
   await expect(teams[1].getByTestId('phase-title')).toHaveText(/Ereignis 2/)
   await expect(host.locator('[inert]')).toHaveCount(0)
 })
@@ -509,11 +536,32 @@ test('Kein Ereignis endet in einer Sackgasse', async ({ context }) => {
   const { host, as, next } = await setup(context, 2)
   await next(/Ereignis 1/)
   await next(/Ereignis 2/)
-  // Ungültige Maße werden benannt statt still verworfen
+  // Ein falsch geschnittenes Teil fällt bei Außeneinsatz auf, kommt zurück und lässt sich neu schneiden
   let p = await as('S2')
-  const form = p.locator('form.question').first()
-  await form.getByRole('button').click()
-  await expect(form.getByRole('alert')).toContainText('Zahl größer als 0')
+  const part = MODULES.find((m) => m.owner === 'S2')!
+  await expect(p.getByRole('button', { name: 'Ausschneiden und liefern' })).toBeDisabled()
+  await cutPiece(p, part, [[1, 1], [6, 1], [1, 7]])
+  const s1 = await as('S1')
+  await expect(s1.getByText('Maße falsch')).toBeVisible()
+  await s1.getByRole('button', { name: 'Zurückweisen' }).click()
+  await expect(p.getByText('zurückgewiesen')).toBeVisible()
+  // Eine Ecke mit der Maus ziehen: Die Maße laufen mit
+  const box = (await p.getByTestId('cutting-plate').boundingBox())!
+  const spot = (x: number, y: number) => [box.x + (box.width * x) / PLATE.w, box.y + (box.height * y) / PLATE.h] as const
+  for (const [from, to, size] of [[7, 9, '8,00 cm'], [9, 7, '6,00 cm']] as const) {
+    await p.mouse.move(...spot(1, from))
+    await p.mouse.down()
+    await p.mouse.move(...spot(1, to), { steps: 5 })
+    await p.mouse.up()
+    await expect(p.getByTestId('measure')).toContainText(size)
+  }
+  // Mit der Tastatur korrigieren: Ecke B einen Zentimeter nach rechts
+  await p.getByRole('button', { name: /^Ecke B/ }).focus()
+  await p.keyboard.press('Shift+ArrowRight')
+  await expect(p.getByTestId('measure')).toContainText('8,49 cm')
+  await p.getByRole('button', { name: 'Ausschneiden und liefern' }).click()
+  await expect(s1.getByRole('button', { name: partName(part) })).toBeEnabled()
+  await expect(s1.getByText('Maße falsch')).toHaveCount(0)
 
   // Zu viel Schub geladen: Er lässt sich ablassen, die Energie kommt zurück
   await next(/Ereignis 3/)
@@ -564,6 +612,38 @@ test('Kein Ereignis endet in einer Sackgasse', async ({ context }) => {
   await p.getByLabel('Lande-Code').fill(LANDING_CODE)
   await p.getByRole('button', { name: 'Landen' }).click()
   await expect(p.getByText('Touchdown!')).toBeVisible()
+})
+
+test('Ohne Sauerstoff entscheidet die Spielleitung: nachgeben oder beenden', async ({ context }) => {
+  const { host, teams, as, next } = await setup(context, 2)
+  await next(/Ereignis 1/)
+  await next(/Ereignis 2/)
+  // Die Uhr steht, bis die Brücke den Bauplan sendet.
+  await host.waitForTimeout(1500)
+  for (const p of [host, ...teams]) await expect(p.locator('.timer')).toContainText('00:00')
+  await (await as('LS')).getByRole('button', { name: 'Bauplan senden, Spiel beginnen' }).click()
+  for (const p of [host, ...teams]) await expect(p.locator('.timer')).not.toContainText('00:00')
+  const gauge = host.getByTestId('gauge-oxygen')
+  await host.getByText('Schiffswerte korrigieren').click()
+  const minus = host.locator('.adjust .row', { hasText: 'Sauerstoff' }).getByRole('button', { name: '−5' })
+  const drain = async () => { while ((await gauge.textContent()) !== '0%') await minus.click() }
+  await drain()
+  await expect(teams[1].getByText('Der Sauerstoff ist aufgebraucht.')).toBeVisible()
+  await host.getByRole('button', { name: '+25 % (7,5 min)' }).click()
+  await expect(gauge).toHaveText(/2[45]%/)
+  await expect(teams[1].getByText('Der Sauerstoff ist aufgebraucht.')).toHaveCount(0)
+  await expect(host.getByRole('button', { name: 'Spiel beenden' })).toHaveCount(0)
+
+  await drain()
+  await host.getByRole('button', { name: 'Spiel beenden' }).click()
+  await host.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(host.getByTestId('phase-title')).toHaveText(/Ereignis 2/)
+  await host.getByRole('button', { name: 'Spiel beenden' }).click()
+  await host.getByRole('button', { name: 'Ja, Spiel beenden' }).click()
+  for (const p of [host, ...teams]) {
+    await expect(p.getByTestId('phase-title')).toHaveText('Lessons Learned')
+    await expect(p.getByText('Der Sauerstoff der ARES 1 ist aufgebraucht.').first()).toBeVisible()
+  }
 })
 
 test('Entferntes Team erfährt davon und kann neu beitreten', async ({ context }) => {

@@ -18,8 +18,9 @@ interface OverlayProps extends CrewProps {
   paused?: boolean
   onResume?: () => void
   hostLost?: boolean
-  /** Ersetzt das Wartebild nach „Überspringen“, etwa auf der Filmseite, wo niemand auf andere wartet. */
+  /** Geht beim Überspringen sofort weiter statt zum Wartebild: bei der Spielleitung für alle, auf der Filmseite für sich. */
   onSkip?: () => void
+  skipLabel?: string
   /** Titel des Ereignisses, das nach dem Film beginnt. */
   heading?: string
 }
@@ -29,15 +30,18 @@ const PATIENCE_MS = 2500
 /** Titelkarte zwischen Film und Spiel. */
 const CARD_MS = 2900
 const FADE_MS = 1300
+/** Nach einem übersprungenen Film beginnt das Spiel ohne Titelkarte. */
+const BRIEF_MS = 450
 
 /** Läuft oder steht gerade ein Film vor dem Spiel? Dann ist das Spiel dahinter nicht bedienbar. */
 export const filmActive = (c: Cutscene | null) => Boolean(c) && !c?.released
 
 /**
  * Zeigt den Film bei allen gleichzeitig. Am Ende geht es von selbst weiter: Der letzte Film läuft aus, bis der nächste
- * da ist, und beide werden überblendet. Nur wer überspringt oder wenn pausiert ist, sieht das Wartebild mit leiser Musik.
+ * da ist, und beide werden überblendet. Überspringt die Spielleitung, geht es bei allen sofort weiter. Überspringt ein Team
+ * nur für sich oder ist die Übung pausiert, erscheint das Wartebild mit leiser Musik.
  */
-export function CutsceneOverlay({ cutscene, teams, roleOwner, offset = 0, paused = false, onResume, hostLost = false, onSkip, heading }: OverlayProps) {
+export function CutsceneOverlay({ cutscene, teams, roleOwner, offset = 0, paused = false, onResume, hostLost = false, onSkip, skipLabel = 'Überspringen', heading }: OverlayProps) {
   const id = cutscene?.id ?? 0
   const active = filmActive(cutscene)
   const [skipped, setSkipped] = useState({ id: 0, at: 0 })
@@ -49,16 +53,18 @@ export function CutsceneOverlay({ cutscene, teams, roleOwner, offset = 0, paused
   // Der vorige Film bleibt kurz über dem neuen stehen und blendet aus. Nach dem letzten folgt die Titelkarte.
   const [current, setCurrent] = useState(active ? cutscene : null)
   const [previous, setPrevious] = useState<Cutscene | null>(null)
+  const [brief, setBrief] = useState(false)
   if ((active ? cutscene : null)?.id !== current?.id) {
     setPrevious(current)
+    setBrief(current !== null && Date.now() + offset < current.at + current.seconds * 1000 - 500)
     setCurrent(active ? cutscene : null)
   }
   const leaving = !active && previous !== null
   useEffect(() => {
     if (!previous) return
-    const timer = setTimeout(() => setPrevious(null), active ? FADE_MS : CARD_MS)
+    const timer = setTimeout(() => setPrevious(null), active ? FADE_MS : brief ? BRIEF_MS : CARD_MS)
     return () => clearTimeout(timer)
-  }, [previous, active])
+  }, [previous, active, brief])
 
   /** Verstrichene Filmzeit in Sekunden. Nach dem Überspringen steht der Film hinter seinem Ende. */
   const position = (c: Cutscene) => (skipped.id === c.id ? c.seconds + 4 + (Date.now() - skipped.at) / 1000 : Math.max(0, (Date.now() + offset - c.at) / 1000))
@@ -89,11 +95,11 @@ export function CutsceneOverlay({ cutscene, teams, roleOwner, offset = 0, paused
   )
   const [part, title] = splitHeading(heading)
   return (
-    <div className={leaving ? 'cut-wrap leaving' : 'cut-wrap'} {...(leaving ? { 'aria-hidden': true } : { role: 'dialog', 'aria-label': `Film: ${shown.title}`, 'data-testid': 'cutscene' })}>
+    <div className={leaving ? `cut-wrap leaving${brief ? ' brief' : ''}` : 'cut-wrap'} {...(leaving ? { 'aria-hidden': true } : { role: 'dialog', 'aria-label': `Film: ${shown.title}`, 'data-testid': 'cutscene' })}>
       <FilmView scene={shown.scene} id={shown.id} seconds={shown.seconds} position={() => position(shown)} shown={skipped.id === shown.id ? 1 : 0} />
       {active && layer(shown, false)}
       {previous && layer(previous, true)}
-      {leaving && heading && <div className="c-card">{part && <span>{part}</span>}<strong>{title}</strong></div>}
+      {leaving && !brief && heading && <div className="c-card">{part && <span>{part}</span>}<strong>{title}</strong></div>}
       {!leaving && (
         <div className="c-sound">
           <button className="c-skip" aria-pressed={muted} onClick={() => setMuted(!muted)}>
@@ -101,7 +107,7 @@ export function CutsceneOverlay({ cutscene, teams, roleOwner, offset = 0, paused
           </button>
         </div>
       )}
-      {active && !over && <button ref={skip} className="c-skip c-skipfilm" onClick={onSkip ?? (() => setSkipped({ id, at: Date.now() }))}>Überspringen</button>}
+      {active && !over && <button ref={skip} className="c-skip c-skipfilm" onClick={onSkip ?? (() => setSkipped({ id, at: Date.now() }))}>{skipLabel}</button>}
       {waiting && (
         <div className="c-wait" data-testid="cutscene-wait">
           {paused && onResume

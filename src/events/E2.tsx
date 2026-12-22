@@ -1,18 +1,14 @@
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
-import { MODULES, PIECE_SPECS, ROLES } from '../game/content/flugZumMars'
-import { shiftText } from '../game/cipher'
-import { FRAME_H, FRAME_W, piecePolygon } from '../game/geometry'
+import { benchNo, E2_BRIDGE, E2_STORY, MODULES, PLAN_SIZES, planLines, ROLES, WORKSHOPS } from '../game/content/flugZumMars'
+import { decryptPlan, MAX_KEY, scrambledLines } from '../game/cipher'
+import { cornerOrder, FRAME_H, FRAME_W, piecePolygon } from '../game/geometry'
+import type { Pt } from '../game/geometry'
 import { shieldGap } from '../game/status'
-import type { PieceKind, Placement, ShapeKind } from '../game/types'
+import type { PieceKind, Placement } from '../game/types'
 import { Notice } from '../screens/shared'
 import type { PanelProps } from './types'
-
-const FIELDS: Record<ShapeKind, { label: string; names: string[] }> = {
-  triangle: { label: 'Dreieck', names: ['Basis (cm)', 'Schenkel (cm)'] },
-  square: { label: 'Quadrat', names: ['Seitenlänge (cm)'] },
-  parallelogram: { label: 'Parallelogramm', names: ['Grundseite (cm)', 'Seite (cm)', 'Winkel (°)'] },
-}
+import { Workshop } from './Workshop'
 
 const COLORS: Record<PieceKind, string> = { L: '#e0a43a', M: '#4fb3a5', S: '#d9705a', Q: '#8fa8e8', P: '#b98ad9' }
 /** Lichtkante und Verlauf, damit die Teile wie Kacheln wirken. Die Farben bleiben eindeutig. */
@@ -31,78 +27,69 @@ export function E2({ view, role, act }: PanelProps) {
   if (role === 'LS') {
     return (
       <div className="stack">
+        <p className="briefing">{E2_BRIDGE.situation}</p>
+        <p>{E2_STORY}</p>
         {repaired}
         <h3>Reparatur-Protokoll (nicht teilen)</h3>
-        <p>Rekonstruktion Hitzeschild-Segment 01-A. Sendet den Bauplan verschlüsselt an Maschinenraum und nennt den Schlüssel auf einem getrennten Weg. Maschinenraum darf nur die Maße weitergeben.</p>
-        <p>Schlüssel: <strong className="key">{view.docs.e2CipherShift}</strong></p>
-        <ul className="plan">{view.docs.e2PlanText?.map((l) => <li key={l}>{l}</li>)}</ul>
-        {view.e2.planSent ? <Notice tone="good">Bauplan gesendet. Auch Außeneinsatz hat das Zielbild bekommen.</Notice> : <button className="btn primary" onClick={() => act({ type: 'e2SendPlan' })}>Bauplan senden</button>}
+        <p>{E2_BRIDGE.target}</p>
         <Target view={view} />
+        <p>{E2_BRIDGE.start}</p>
+        <p>Entschlüsselungscode: <strong className="key">{view.docs.e2CipherShift}</strong></p>
+        {view.e2.planSent ? <Notice tone="good">Bauplan gesendet. Auch Außeneinsatz hat das Zielbild bekommen.</Notice> : <button className="btn primary" onClick={() => act({ type: 'e2SendPlan' })}>{E2_BRIDGE.button}</button>}
+        <details>
+          <summary>Bauplan im Klartext (nicht teilen)</summary>
+          <ul className="plan">{view.docs.e2PlanText?.map((l) => <li key={l}>{l}</li>)}</ul>
+        </details>
       </div>
     )
   }
   if (role === 'S6') return <Decoder view={view} role={role} act={act} />
   if (role === 'S1') return <Assembly view={view} role={role} act={act} />
-  if (role === 'S2' || role === 'S3' || role === 'S4') {
-    return (
-      <div className="stack">
-        {repaired}
-        <p>Baut eure Module nach den Maßen von Maschinenraum und liefert sie an Außeneinsatz. Maschinenraum kennt die Maße, ihr nicht.</p>
-        {MODULES.filter((m) => m.owner === role).map((m) => <Builder key={m.id} id={m.id} view={view} role={role} act={act} />)}
+  if (WORKSHOPS.includes(role)) return <div className="stack">{repaired}<Workshop view={view} role={role} act={act} /></div>
+  return <div className="stack">{repaired}<Routing view={view} /></div>
+}
+
+/** Kommunikationsdeck: kennt als Einziges die Werkbank zu jeder Modulnummer. */
+function Routing({ view }: { view: PanelProps['view'] }) {
+  return (
+    <>
+      <p>{E2_STORY}</p>
+      <p>Maschinenraum meldet euch Modulnummer, Form und Maße. Sucht das Modul in der Verteilerliste und gebt Form und Maße an die richtige Werkbank weiter. Lasst euch die Maße wiederholen, damit nichts verloren geht. Die Liste selbst bleibt bei euch.</p>
+      <h3>Verteilerliste (nicht teilen)</h3>
+      <div className="table-scroll">
+        <table className="data routing">
+          <thead><tr><th>Bauplan</th><th>Geht an</th><th>Werkbank</th><th>Stand</th></tr></thead>
+          <tbody>
+            {view.docs.e2Routing?.map((r) => (
+              <tr key={r.id}>
+                <th>{r.no}</th>
+                <td>{ROLES[r.owner].section}</td>
+                <td>{r.bench}</td>
+                <td>{view.e2.built[r.id] ? <span className="tag good">Geliefert</span> : <span className="tag">Offen</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    )
-  }
-  return <div className="stack">{repaired}<p>Das Kommunikationsdeck baut keine Teile. Haltet die Crew auf dem Laufenden und helft, Meldungen zu ordnen.</p></div>
+    </>
+  )
 }
 
 function Decoder({ view }: PanelProps) {
   const [key, setKey] = useState(0)
-  const lines = view.docs.e2Cipher
-  if (!lines) return <Notice>Wartet auf den verschlüsselten Bauplan der Brücke.</Notice>
+  const cipher = view.docs.e2CipherPlan
+  if (!cipher) return <><p>{E2_STORY}</p><Notice>Wartet auf den verschlüsselten Bauplan der Brücke.</Notice></>
+  const plan = decryptPlan(cipher, key, PLAN_SIZES.length)
+  const lines = key ? planLines(plan.kinds, plan.size) : scrambledLines(MODULES.length)
   return (
     <div className="stack">
-      <p>Entschlüsselt den Plan mit dem Schlüssel der Brücke. Gebt dann nur die Maße an die Produktionsteams weiter, nie das Dokument. Modulnummern zeigen, welches Team welches Teil baut.</p>
-      <label htmlFor="key">Schlüssel: <strong>{key}</strong></label>
-      <input id="key" type="range" min={0} max={25} value={key} onChange={(e) => setKey(Number(e.target.value))} />
-      <ul className="plan">{lines.map((l, i) => <li key={i}>{shiftText(l, -key)}</li>)}</ul>
+      <p>{E2_STORY}</p>
+      <p>Entschlüsselt den Plan mit dem Entschlüsselungscode der Brücke. Gebt dann Modulnummer, Form und Maße an das Kommunikationsdeck weiter, nie den ganzen Plan. Nur das Kommunikationsdeck weiß, welche Werkbank welches Modul baut.</p>
+      <Notice tone="warn">Durchprobieren hilft nicht: Jeder Code ergibt einen Plan, der echt aussieht. Nur mit dem Code der Brücke stimmen Formen und Maße.</Notice>
+      <label htmlFor="key">Entschlüsselungscode: <strong>{key || 'noch nicht eingestellt'}</strong></label>
+      <input id="key" type="range" min={0} max={MAX_KEY} value={key} onChange={(e) => setKey(Number(e.target.value))} />
+      <ul className="plan">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
     </div>
-  )
-}
-
-function Builder({ id, view, act }: PanelProps & { id: string }) {
-  const built = view.e2.built[id]
-  const [shape, setShape] = useState<ShapeKind>(built?.shape ?? 'triangle')
-  const [dims, setDims] = useState<string[]>([])
-  const [error, setError] = useState('')
-  const fields = FIELDS[shape]
-  const submit = () => {
-    const values = fields.names.map((_, i) => Number((dims[i] ?? '').replace(',', '.')))
-    const bad = fields.names.filter((_, i) => !(values[i] > 0))
-    if (bad.length) return setError(`Bitte eine Zahl größer als 0 eintragen: ${bad.join(', ')}.`)
-    setError('')
-    act({ type: 'e2Build', module: id, shape, dims: values })
-  }
-  return (
-    <form className="question" onSubmit={(e) => { e.preventDefault(); submit() }}>
-      <div className="row between">
-        <strong>Modul {id}</strong>
-        {built ? <span className="tag good">Geliefert</span> : <span className="tag">Offen</span>}
-      </div>
-      <div className="row wrap">
-        <label className="field">Form
-          <select value={shape} onChange={(e) => { setShape(e.target.value as ShapeKind); setDims([]); setError('') }}>
-            {Object.entries(FIELDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
-        </label>
-        {fields.names.map((n, i) => (
-          <label className="field" key={n}>{n}
-            <input inputMode="decimal" value={dims[i] ?? ''} onChange={(e) => { const next = [...dims]; next[i] = e.target.value; setDims(next) }} />
-          </label>
-        ))}
-        <button className="btn small">{built ? 'Neu liefern' : 'An Außeneinsatz liefern'}</button>
-      </div>
-      {error && <p className="error small" role="alert">{error}</p>}
-    </form>
   )
 }
 
@@ -118,6 +105,16 @@ function Target({ view }: { view: PanelProps['view'] }) {
       <figcaption>Zielbild: Doppel-Hitzeschild, 24 x 12 cm</figcaption>
     </figure>
   )
+}
+
+const label = (m: (typeof MODULES)[number]) => `${ROLES[m.owner].section} ${benchNo(m)}`
+
+/** Falsch geschnittenes Teil so, wie es gezeichnet wurde, passend für das kleine Bild. */
+function drawn(points: Pt[]) {
+  const shape = cornerOrder(points).map((i) => points[i])
+  const [x0, y0] = [Math.min(...shape.map((p) => p[0])), Math.min(...shape.map((p) => p[1]))]
+  const scale = 4 / Math.max(12, ...shape.map((p) => Math.max(p[0] - x0, p[1] - y0)))
+  return shape.map(([x, y]) => [(x - x0) * scale, (y - y0) * scale])
 }
 
 function Assembly({ view, act }: PanelProps) {
@@ -151,6 +148,7 @@ function Assembly({ view, act }: PanelProps) {
   return (
     <div className="stack">
       {repaired && <Notice tone="good">Hitzeschild repariert. Der Sauerstoffverlust ist gestoppt.</Notice>}
+      <p>{E2_STORY}</p>
       <p>Fügt alle 14 Teile zum Doppel-Hitzeschild zusammen. Teil auswählen, drehen und im Rahmen auf die gewünschte Stelle tippen. Ein Tipp auf ein eingebautes Teil nimmt es wieder heraus.</p>
       <Target view={view} />
       <svg className="frame" data-testid="shield-frame" viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} onClick={place} onMouseMove={(e) => setHover(cell(e))} onMouseLeave={() => setHover(null)}>
@@ -183,9 +181,9 @@ function Assembly({ view, act }: PanelProps) {
           const poly = piecePolygon(m.kind, { x: 0, y: 0, rot: selected === m.id ? rot : 0, flip: selected === m.id && flip })
           return (
             <div className={`tray-item ${selected === m.id ? 'selected' : ''}`} key={m.id}>
-              <button aria-label={`Teil ${m.id} auswählen`} disabled={!b.ok} onClick={() => setSelected(selected === m.id ? null : m.id)}>
-                <svg viewBox="-0.1 -0.1 4.2 4.2"><polygon points={pts(poly)} fill={b.ok ? COLORS[m.kind] : '#667'} /></svg>
-                <span>{m.id}</span>
+              <button aria-label={`Teil ${label(m)} auswählen`} disabled={!b.ok} onClick={() => setSelected(selected === m.id ? null : m.id)}>
+                <svg viewBox="-0.1 -0.1 4.2 4.2"><polygon points={pts(b.ok || !b.points ? poly : drawn(b.points))} fill={b.ok ? COLORS[m.kind] : '#667'} /></svg>
+                <span>{label(m)}</span>
               </button>
               {!b.ok && (
                 <>
@@ -197,7 +195,7 @@ function Assembly({ view, act }: PanelProps) {
           )
         })}
       </div>
-      <p className="muted small">Produktion: {ROLES.S2.section}, {ROLES.S3.section}, {ROLES.S4.section}. Verlangte Maße je Modul stehen im Bauplan ({PIECE_SPECS.L.label} und andere).</p>
+      <p className="muted small">Die Zahl neben dem Team ist seine Werkbank. Stimmen die Maße nicht, weist das Teil zurück. Die Werkbank schneidet es dann neu.</p>
     </div>
   )
 }

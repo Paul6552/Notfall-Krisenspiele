@@ -4,7 +4,7 @@
  * Grundlage: das interne Konzept „Mission Red Planet“. Rollenbeschreibungen nach der
  * SKKM-Richtlinie für das Führen im Katastropheneinsatz (Abschnitte 4.4–4.5).
  */
-import type { PieceKind, Phase, RoleId, ShapeKind, ShipStatus } from '../types'
+import type { PieceKind, Phase, RoleId, ShipStatus } from '../types'
 
 export const GAME = {
   id: 'flug-zum-mars' as const,
@@ -82,6 +82,10 @@ export const roleLabel = (r: RoleId) => {
   return `${role.section} – ${role.code}`
 }
 
+/** Warum der Plan verschlüsselt ist und Maschinenraum die Werkbänke nicht erreicht. Lesen alle Teams. */
+export const E2_STORY =
+  'Der Einschlag hat auch die Abschirmung unseres Bordfunks aufgerissen. Ein unbekannter Sender hört mit. Kennt er den ganzen Bauplan, kennt er die schwächste Stelle unserer Hülle und kann uns falsche Maße unterschieben. Deshalb geht der Plan nur verschlüsselt hinaus und der Code auf einem anderen Weg. Einzelne Maße verraten dem Sender nichts. Zerstört ist auch die direkte Leitung von Maschinenraum zu Labor, Antrieb und Versorgung. Dorthin geht alles über das Kommunikationsdeck.'
+
 /** gmHint steht nur in der Spielleitung hinter dem Briefing, die Teams sehen ihn nicht. */
 export const PHASE_INFO: Record<Phase, { title: string; short: string; minutes: number; briefing: string; gmHint?: string; rule?: string }> = {
   lobby: { title: 'Vorbereitung', short: 'Lobby', minutes: 0, briefing: '' },
@@ -106,6 +110,7 @@ export const PHASE_INFO: Record<Phase, { title: string; short: string; minutes: 
     minutes: 30,
     briefing:
       'ALARMSTUFE ROT. Einschlag von Mikrometeoriten: Das Raumschiff wurde getroffen, wir verlieren Sauerstoff. Das Hitzeschild-Segment 01-A muss neu gebaut werden.',
+    gmHint: `${E2_STORY} Uhr und Sauerstoffverlust beginnen, sobald die Brücke den Bauplan gesendet hat. 30 Minuten danach ist der Sauerstoff bei 0. Er bleibt stehen, sobald das Hitzeschild repariert ist oder die Übung pausiert. Bei 0 entscheidet ihr unter „Ablauf“: mehr Sauerstoff geben oder das Spiel beenden.`,
   },
   e3: {
     title: 'Ereignis 3: Sonnen-Ionensturm',
@@ -183,33 +188,83 @@ export const E1_TARGETS = [
 ]
 
 // --- Ereignis 2 ---------------------------------------------------------------
-export const PIECE_SPECS: Record<PieceKind, { label: string; shape: ShapeKind; dims: number[]; dimsText: string }> = {
-  L: { label: 'Großes Dreieck', shape: 'triangle', dims: [12, 8.5], dimsText: 'BASIS 12,0 CM SCHENKEL 8,5 CM' },
-  M: { label: 'Mittleres Dreieck', shape: 'triangle', dims: [8.5, 6], dimsText: 'BASIS 8,5 CM SCHENKEL 6,0 CM' },
-  S: { label: 'Kleines Dreieck', shape: 'triangle', dims: [6, 4.25], dimsText: 'BASIS 6,0 CM SCHENKEL 4,25 CM' },
-  Q: { label: 'Quadrat', shape: 'square', dims: [4.25], dimsText: 'SEITE 4,25 CM' },
-  P: { label: 'Parallelogramm', shape: 'parallelogram', dims: [6, 4.25, 45], dimsText: 'GRUNDSEITE 6,0 CM SEITE 4,25 CM WINKEL 45 GRAD' },
+/** So viel Hülle kostet der Einschlag zu Beginn. Der Sauerstoff sinkt ab dem Senden des Bauplans über die Dauer des Ereignisses von 100 auf 0. */
+export const E2_IMPACT_HULL = 20
+
+/** Diese Texte liest nur die Brücke. Der erste steht direkt unter dem Briefing. */
+export const E2_BRIDGE = {
+  situation:
+    'Sie als Brücke sehen den großen Einschlag im Raumschiff und wo der Sauerstoff entweicht. Sie wissen, wie man das Loch flicken muss, und müssen den Bauplan an Ihre Teams weiterleiten. Sie haben ein Reparatur-Protokoll erstellt und senden es nun an Maschinenraum, damit Maschinenraum mit den anderen Teams die Teile zusammenbauen und das Raumschiff repariert werden kann.',
+  target: 'Folgendes Hitzeschild muss von Ihren Teams gebaut werden:',
+  start:
+    'Wenn Sie als Brücke bereit sind, senden Sie nun den Bauplan verschlüsselt an Maschinenraum und übermitteln Sie den Entschlüsselungscode auf getrenntem Weg, um mit dem Spiel zu beginnen.',
+  button: 'Bauplan senden, Spiel beginnen',
+}
+
+export const PIECE_SPECS: Record<PieceKind, { label: string; dims: number[] }> = {
+  L: { label: 'Großes Dreieck', dims: [12, 8.5] },
+  M: { label: 'Mittleres Dreieck', dims: [8.5, 6] },
+  S: { label: 'Kleines Dreieck', dims: [6, 4.25] },
+  Q: { label: 'Quadrat', dims: [4.25] },
+  P: { label: 'Parallelogramm', dims: [6, 4.25, 45] },
+}
+
+/** Basis des großen Dreiecks in cm. 12 ist das echte Schild, die anderen Größen kommen nur in Täuschplänen vor. */
+export const PLAN_SIZES = [9, 10, 11, 12, 13, 14, 15, 16]
+export const TRUE_SIZE = PLAN_SIZES.indexOf(12)
+
+export interface Module {
+  /** Team und Werkbank, zum Beispiel „S4-1“. */
+  id: string
+  owner: RoleId
+  kind: PieceKind
+  /** Nummer im Bauplan. Sie verrät nicht, wer das Teil baut: Das steht nur in der Verteilerliste. */
+  no: number
 }
 
 /** 14 Teile = zwei vollständige Tangrams von je 12 x 12 cm (9 aus der Excel, 5 ergänzt). */
-export const MODULES: { id: string; owner: RoleId; kind: PieceKind }[] = [
-  { id: 'S4-1', owner: 'S4', kind: 'L' },
-  { id: 'S4-2', owner: 'S4', kind: 'L' },
-  { id: 'S4-3', owner: 'S4', kind: 'Q' },
-  { id: 'S4-4', owner: 'S4', kind: 'M' },
-  { id: 'S3-1', owner: 'S3', kind: 'L' },
-  { id: 'S3-2', owner: 'S3', kind: 'L' },
-  { id: 'S3-3', owner: 'S3', kind: 'P' },
-  { id: 'S3-4', owner: 'S3', kind: 'S' },
-  { id: 'S3-5', owner: 'S3', kind: 'S' },
-  { id: 'S2-1', owner: 'S2', kind: 'M' },
-  { id: 'S2-2', owner: 'S2', kind: 'S' },
-  { id: 'S2-3', owner: 'S2', kind: 'S' },
-  { id: 'S2-4', owner: 'S2', kind: 'Q' },
-  { id: 'S2-5', owner: 'S2', kind: 'P' },
+export const MODULES: Module[] = [
+  { id: 'S4-1', owner: 'S4', kind: 'L', no: 7 },
+  { id: 'S4-2', owner: 'S4', kind: 'L', no: 12 },
+  { id: 'S4-3', owner: 'S4', kind: 'Q', no: 3 },
+  { id: 'S4-4', owner: 'S4', kind: 'M', no: 9 },
+  { id: 'S3-1', owner: 'S3', kind: 'L', no: 4 },
+  { id: 'S3-2', owner: 'S3', kind: 'L', no: 14 },
+  { id: 'S3-3', owner: 'S3', kind: 'P', no: 1 },
+  { id: 'S3-4', owner: 'S3', kind: 'S', no: 11 },
+  { id: 'S3-5', owner: 'S3', kind: 'S', no: 6 },
+  { id: 'S2-1', owner: 'S2', kind: 'M', no: 2 },
+  { id: 'S2-2', owner: 'S2', kind: 'S', no: 13 },
+  { id: 'S2-3', owner: 'S2', kind: 'S', no: 8 },
+  { id: 'S2-4', owner: 'S2', kind: 'Q', no: 10 },
+  { id: 'S2-5', owner: 'S2', kind: 'P', no: 5 },
 ]
+/** Diese Rollen schneiden Teile. */
+export const WORKSHOPS: RoleId[] = ['S2', 'S3', 'S4']
+/** Reihenfolge im Bauplan. */
+export const PLAN_MODULES = [...MODULES].sort((a, b) => a.no - b.no)
+export const benchNo = (m: Module) => m.id.split('-')[1]
+export const moduleNo = (m: Module) => `Modul ${String(m.no).padStart(2, '0')}`
+/** Metallplatte am Schneidetisch in cm. Auch das größte Teil aus einem Täuschplan passt darauf. */
+export const PLATE = { w: 18, h: 12 }
 
-export const planLines = () => MODULES.map((m) => `${m.id} ${PIECE_SPECS[m.kind].label.toUpperCase()} ${PIECE_SPECS[m.kind].dimsText}`)
+const cm = (n: number) => `${n.toFixed(n % 0.5 ? 2 : 1).replace('.', ',')} CM`
+
+/** Maße eines Teils, wenn das große Dreieck die Basis `base` hat. Gerundet auf Viertelzentimeter wie im echten Plan. */
+function dimsText(kind: PieceKind, base: number) {
+  const step = (halvings: number) => cm(Math.round((base / Math.SQRT2 ** halvings) * 4) / 4)
+  switch (kind) {
+    case 'L': return `BASIS ${step(0)} SCHENKEL ${step(1)}`
+    case 'M': return `BASIS ${step(1)} SCHENKEL ${step(2)}`
+    case 'S': return `BASIS ${step(2)} SCHENKEL ${step(3)}`
+    case 'Q': return `SEITE ${step(3)}`
+    case 'P': return `GRUNDSEITE ${step(2)} SEITE ${step(3)} WINKEL 45 GRAD`
+  }
+}
+
+/** Ohne Angaben der echte Bauplan. Mit dem falschen Schlüssel entsteht daraus ein Täuschplan. */
+export const planLines = (kinds: PieceKind[] = PLAN_MODULES.map((m) => m.kind), size = TRUE_SIZE) =>
+  PLAN_MODULES.map((m, i) => `${moduleNo(m).toUpperCase()} ${PIECE_SPECS[kinds[i]].label.toUpperCase()} ${dimsText(kinds[i], PLAN_SIZES[size])}`)
 
 // --- Ereignis 3 ---------------------------------------------------------------
 /**
