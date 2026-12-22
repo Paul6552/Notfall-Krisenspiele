@@ -82,7 +82,8 @@ export const roleLabel = (r: RoleId) => {
   return `${role.section} – ${role.code}`
 }
 
-export const PHASE_INFO: Record<Phase, { title: string; short: string; minutes: number; briefing: string; rule?: string }> = {
+/** gmHint steht nur in der Spielleitung hinter dem Briefing, die Teams sehen ihn nicht. */
+export const PHASE_INFO: Record<Phase, { title: string; short: string; minutes: number; briefing: string; gmHint?: string; rule?: string }> = {
   lobby: { title: 'Vorbereitung', short: 'Lobby', minutes: 0, briefing: '' },
   checkin: {
     title: 'Check-in',
@@ -90,6 +91,7 @@ export const PHASE_INFO: Record<Phase, { title: string; short: string; minutes: 
     minutes: 10,
     briefing:
       'Willkommen an Bord der ARES 1. Das Raumschiff steht noch auf der Startrampe. Die Brücke begrüßt alle Sektionen, erklärt das Spiel und stellt das Schiff vor.',
+    gmHint: 'Hier warten wir auf alle Spielteilnehmer, bis sie sich erfolgreich verbunden haben. Danach auf Weiter: Start drücken.',
   },
   e1: {
     title: 'Ereignis 1: Start der ARES 1',

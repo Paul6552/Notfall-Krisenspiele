@@ -101,20 +101,22 @@ export function Console({ state, act, error }: { state: GameState; act: (a: Acti
           <h2>Spielleitung</h2>
           <Banners view={view} />
           {error && <Notice tone="bad">{error.message}</Notice>}
-          <p className="briefing">{PHASE_INFO[state.phase].briefing}</p>
+          <p className="briefing">{[PHASE_INFO[state.phase].briefing, PHASE_INFO[state.phase].gmHint].filter(Boolean).join(' ')}</p>
           {progress(view, state).length > 0 && <ul className="progress">{progress(view, state).map((p) => <li key={p}>{p}</li>)}</ul>}
-          <details>
-            <summary>Schiffswerte korrigieren</summary>
-            <div className="adjust">
-              {(['hull', 'oxygen', 'morale', 'timeBuffer'] as const).map((k) => (
-                <div className="row" key={k}>
-                  <span>{SHIP_LABELS[k]}</span>
-                  <button className="btn small" onClick={() => adjust(k, -5)}>−5</button>
-                  <button className="btn small" onClick={() => adjust(k, 5)}>+5</button>
-                </div>
-              ))}
-            </div>
-          </details>
+          {state.phase !== 'checkin' && (
+            <details>
+              <summary>Schiffswerte korrigieren</summary>
+              <div className="adjust">
+                {(['hull', 'oxygen', 'morale', 'timeBuffer'] as const).map((k) => (
+                  <div className="row" key={k}>
+                    <span>{SHIP_LABELS[k]}</span>
+                    <button className="btn small" onClick={() => adjust(k, -5)}>−5</button>
+                    <button className="btn small" onClick={() => adjust(k, 5)}>+5</button>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
           {state.phase === 'e6' && (
             <label className="field">Dauer des Neustarts (Sekunden)
               <input type="number" min={10} value={state.settings.restartSeconds} onChange={(e) => act({ type: 'setSettings', settings: { restartSeconds: Math.max(10, Number(e.target.value)) } })} />
