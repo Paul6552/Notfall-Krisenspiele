@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { E5_BONUS_KW, E5_LIMIT_KW, E5_START_KW, ROLES } from '../game/content/flugZumMars'
 import { useNow, clock } from '../app/hooks'
+import { restartLeft } from '../game/status'
 import { GM } from '../game/types'
 import { Notice } from '../screens/shared'
 import type { PanelProps } from './types'
+import { ReactorDial } from './visuals'
 
 export function E4({ view, role, act }: PanelProps) {
   const external = view.settings.comm === 'external'
@@ -40,6 +42,7 @@ export function E5({ view, role, act }: PanelProps) {
     return (
       <div className="stack">
         <p>Ihr entscheidet, wer Strom bekommt. Ihr wisst aber nicht, was die Komponenten tun. Lasst euch nicht bequatschen und fragt nach, was passiert, wenn ein System ausfällt.</p>
+        <ReactorDial kw={kw} />
         <div className={`meter ${tone}`}>
           <div className="meter-bar" style={{ width: `${Math.min(100, (kw / E5_START_KW) * 100)}%` }} />
           <span data-testid="kw">{kw} kW</span>
@@ -76,19 +79,18 @@ export function E5({ view, role, act }: PanelProps) {
   )
 }
 
-export function E6({ view, role, act }: PanelProps) {
-  const now = useNow()
+export function E6({ view, role, act, clockOffset }: PanelProps) {
+  const now = useNow(clockOffset)
   const [text, setText] = useState('')
-  const { restartStartedAt, done, interrupts } = view.e6
+  const { done, interrupts } = view.e6
   const total = view.settings.restartSeconds * 1000
-  const running = view.comms.silence && restartStartedAt !== null
-  const left = running ? total - (now - restartStartedAt) : 0
+  const left = restartLeft(view, now)
   return (
     <div className="stack">
-      {done ? <Notice tone="good">Reaktor-Neustart abgeschlossen.</Notice> : running ? (
+      {done ? <Notice tone="good">Reaktor-Neustart abgeschlossen.</Notice> : left !== null ? (
         <>
           <Notice tone="bad">Neustart läuft. Sendet keine Nachrichten!</Notice>
-          <div className="meter ok"><div className="meter-bar" style={{ width: `${Math.min(100, 100 - (left / total) * 100)}%` }} /><span>{clock(left)}</span></div>
+          <div className="meter ok"><div className="meter-bar" style={{ width: `${Math.min(100, 100 - (left / total) * 100)}%` }} /><span data-testid="restart-left">{clock(left)}</span></div>
         </>
       ) : role === 'LS' ? (
         <button className="btn primary" onClick={() => act({ type: 'e6Start' })}>Reaktor-Neustart einleiten</button>

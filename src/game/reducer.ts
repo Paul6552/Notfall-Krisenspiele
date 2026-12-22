@@ -1,7 +1,7 @@
 import {
   DEVICES, E1_QUESTIONS, E3_DIFFS, E3_MAP, E3_MAX_ENERGY, E3_SECTOR_IDS, E3_STORM_SECTORS, E5_BONUS_KW, E5_LIMIT_KW, E5_START_KW,
   E6_DEFAULT_RESTART_SECONDS, E7_ATTEMPTS, E7_DELAY_SECONDS, GAME, LANDING_CODE, MODULES, PIECE_SPECS, ROLES, SECTOR_CODES,
-  SECTOR_ORDER,
+  SECTOR_ORDER, SHIP_LABELS,
   noGoText,
 } from './content/flugZumMars'
 import { cutsceneFor, followUpCutscene } from './content/cutscenes'
@@ -323,12 +323,18 @@ export function pauseAfterHostReturn(state: GameState, now: number): GameState {
   return s
 }
 
+/** So spät darf ein Filmwechsel kommen, ohne dass der nächste Film von vorn beginnt. */
+const SEAMLESS_MS = 1500
+
 /** Ein Film läuft bis zum Ende und gibt dann von selbst den nächsten Film oder das Ereignis frei. */
 function releaseCutscene(s: GameState, now: number) {
   if (!s.cutscene || s.cutscene.released) return
-  s.cutscene = followUpCutscene(s.cutscene, now, s.phase) ?? { ...s.cutscene, released: true }
+  // Bei leichter Verspätung schließt der nächste Film nahtlos an das Ende des vorigen an.
+  const end = s.cutscene.at + s.cutscene.seconds * 1000
+  const at = now >= end && now - end <= SEAMLESS_MS ? end : now
+  s.cutscene = followUpCutscene(s.cutscene, at, s.phase) ?? { ...s.cutscene, released: true }
   // Die Uhr des Ereignisses läuft erst ab der Freigabe.
-  s.phaseStartedAt = now
+  s.phaseStartedAt = at
   s.pausedMs = 0
   if (s.pausedAt) s.pausedAt = now
 }
@@ -453,13 +459,16 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
       break
     case 'adjustShip':
       needGm(actor)
-      hit(s, now, action.key, action.delta, `Spielleitung korrigiert ${action.key} um ${action.delta}.`)
+      hit(s, now, action.key, action.delta, `Spielleitung korrigiert ${SHIP_LABELS[action.key]} um ${action.delta < 0 ? '−' : '+'}${Math.abs(action.delta)}.`)
       break
     case 'clearFailure':
       needGm(actor)
       log(s, now, `Spielleitung setzt die Übung fort. (${s.failure})`, 'info')
       s.failure = null
       if (s.ship.hull <= 0) s.ship.hull = 10
+      // Sonst wäre das Weiterspielen sinnlos: kein Landeversuch übrig oder die nächste Nachricht lässt die Mission sofort wieder scheitern.
+      s.e7.attempts = Math.max(1, s.e7.attempts)
+      if (s.e6.interrupts >= 3) s.e6.interrupts = 0
       break
     case 'inject':
       needGm(actor)
@@ -624,6 +633,13 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
       s.e3.energy += action.amount
       break
     }
+    case 'e3Vent':
+      // Ohne Ablassen wäre zu viel Schub eine Sackgasse, weil dann jede Richtung aus dem Feld führt.
+      need(s, actor, 'S4')
+      needPhase(s, 'e3')
+      if (s.e3.energy < 1) throw new RuleError('Es ist kein Schub geladen.')
+      s.e3.energy = 0
+      break
     case 'e3Found': {
       needPhase(s, 'e3')
       need(s, actor, action.puzzle === 'mast' ? 'S1' : 'S6')

@@ -3,7 +3,9 @@ import { go } from '../app/router'
 import { ClientSession } from '../net/client'
 import { isLocalNet } from '../net/transport'
 import { deleteClient, loadClient, loadGame } from '../storage/db'
-import { CutsceneOverlay } from '../ship/Cutscene'
+import { PHASE_INFO } from '../game/content/flugZumMars'
+import { CutsceneOverlay, filmActive } from '../ship/Cutscene'
+import { usePreload } from '../ship/FilmView'
 import { ShipScene } from '../ship/Ship'
 import { GameRoom } from './GameRoom'
 import { CenterMessage, Notice } from './shared'
@@ -55,7 +57,8 @@ function Client({ code, name, onReset }: { code: string; name: string; onReset: 
 
 function Connected({ session, code, onReset }: { session: ClientSession; code: string; onReset: () => void }) {
   const snap = useSyncExternalStore(session.subscribe, () => session.snapshot)
-  const { status, view, joinError, rejected, clockOffset } = snap
+  const { status, view, joinError, rejected, clockOffset, lostAt } = snap
+  usePreload(view?.phase ?? 'lobby', filmActive(view?.cutscene ?? null) ? view!.cutscene!.scene : null, view?.settings.cutscenes !== false)
 
   if (joinError && !view) {
     return (
@@ -77,6 +80,15 @@ function Connected({ session, code, onReset }: { session: ClientSession; code: s
   if (!view) return <CenterMessage title="Verbinde mit dem Spiel …"><p className="muted">Das kann einige Sekunden dauern.</p></CenterMessage>
 
   const lost = status === 'hostLost' && <Notice tone="bad">Spielleitung getrennt. Das Spiel pausiert, bis die Spielleitung wieder da ist.</Notice>
+
+  if (view.phase === 'lobby' && !view.teams.some((t) => t.id === view.me)) {
+    return (
+      <CenterMessage title="Ihr seid nicht mehr dabei">
+        <p>Die Spielleitung hat euer Team aus der Lobby entfernt. War das ein Versehen, tretet einfach neu bei.</p>
+        <button className="btn primary" onClick={() => void deleteClient(code).then(onReset)}>Neu beitreten</button>
+      </CenterMessage>
+    )
+  }
 
   if (view.phase === 'lobby') {
     return (
@@ -102,9 +114,11 @@ function Connected({ session, code, onReset }: { session: ClientSession; code: s
   }
   return (
     <>
-      <CutsceneOverlay cutscene={view.cutscene} teams={view.teams} roleOwner={view.roleOwner} offset={clockOffset} paused={Boolean(view.pausedAt)} hostLost={status === 'hostLost'} />
+      <CutsceneOverlay cutscene={view.cutscene} teams={view.teams} roleOwner={view.roleOwner} offset={clockOffset} paused={Boolean(view.pausedAt)} hostLost={status === 'hostLost'} heading={PHASE_INFO[view.phase].title} />
+      <div inert={filmActive(view.cutscene)}>
       {lost}
-      <GameRoom view={status === 'hostLost' ? { ...view, pausedAt: view.pausedAt ?? Date.now() } : view} act={session.dispatch} error={rejected} clockOffset={clockOffset} />
+      <GameRoom view={status === 'hostLost' ? { ...view, pausedAt: view.pausedAt ?? lostAt } : view} act={session.dispatch} error={rejected} clockOffset={clockOffset} />
+      </div>
     </>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { E3_DIFFS, E3_STORM_SECTORS, PHASE_INFO, ROLES, SECTOR_ORDER, roleLabel } from '../game/content/flugZumMars'
+import { placeOf, useBackdrop } from '../app/backdrop'
+import { E3_DIFFS, E3_STORM_SECTORS, PHASE_INFO, ROLES, SECTOR_ORDER, SHIP_LABELS, roleLabel } from '../game/content/flugZumMars'
 import { Lessons } from '../events/Lessons'
 import { project } from '../game/projection'
 import { advanceWarnings, stormReportCorrect } from '../game/reducer'
@@ -70,6 +71,7 @@ function ConfirmAdvance({ state, onCancel, onConfirm }: { state: GameState; onCa
 }
 
 export function Console({ state, act, error }: { state: GameState; act: (a: Action) => void; error: { message: string } | null }) {
+  useBackdrop(placeOf(state.phase), 0.84)
   const view = useMemo(() => project(state, GM), [state])
   const [reveal, setReveal] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -106,7 +108,7 @@ export function Console({ state, act, error }: { state: GameState; act: (a: Acti
             <div className="adjust">
               {(['hull', 'oxygen', 'morale', 'timeBuffer'] as const).map((k) => (
                 <div className="row" key={k}>
-                  <span>{{ hull: 'Hülle', oxygen: 'Sauerstoff', morale: 'Moral', timeBuffer: 'Zeitpuffer' }[k]}</span>
+                  <span>{SHIP_LABELS[k]}</span>
                   <button className="btn small" onClick={() => adjust(k, -5)}>−5</button>
                   <button className="btn small" onClick={() => adjust(k, 5)}>+5</button>
                 </div>

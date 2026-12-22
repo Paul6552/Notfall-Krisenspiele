@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useBackdrop } from '../app/backdrop'
 import { inviteLink } from '../app/router'
 import { ROLES } from '../game/content/flugZumMars'
 import { canStart } from '../game/reducer'
@@ -30,6 +31,7 @@ export function Lobby({ state, act, onError, setHostTeam }: {
   onError: string | null
   setHostTeam: (name: string) => void
 }) {
+  useBackdrop('earth', 0.74)
   const [slot, setSlot] = useState('')
   const [hostName, setHostName] = useState(state.teams.find((t) => t.isHost)?.name ?? '')
   const problems = canStart(state)

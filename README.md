@@ -24,19 +24,19 @@ Das Spiel läuft unter **https://paul6552.github.io/Notfall-Krisenspiele/**. Jed
 
 ### Filme zwischen den Ereignissen
 
-Nach jedem „Weiter“ läuft bei allen gleichzeitig ein kurzer Film von 9 bis 24 Sekunden: vom Start der ARES 1 bis zur Landung auf dem Mars. Der Ausgang hängt vom Spielverlauf ab. „Gestartet mit Verspätung“ erscheint zum Beispiel nur, wenn die Brücke das Startfenster mit einem NO-GO verschoben hat.
+Nach jedem „Weiter“ läuft bei allen gleichzeitig ein kurzer Film von 9 bis 26 Sekunden: vom Start der ARES 1 bis zur Landung auf dem Mars. Der Ausgang hängt vom Spielverlauf ab. „Gestartet mit Verspätung“ erscheint zum Beispiel nur, wenn die Brücke das Startfenster mit einem NO-GO verschoben hat.
 
-Die Filme sind im Browser animiert und brauchen keine Videodateien. Manche Übergänge haben zwei Filme hintereinander:
+Die Filme sind 3D-Szenen, die der Browser live zeichnet (three.js). Es gibt keine Videodateien. Manche Übergänge haben zwei Filme hintereinander:
 
 - Beim Start in den Check-in läuft noch kein Film, damit sich erst alle einloggen. Verlässt die Spielleitung den Check-in, laufen nacheinander der Titelfilm, die Startvorbereitung und die Flugkontrolle, die die letzte Überprüfung anfordert.
 - Nach dem Start folgen Alarm, Meteoritenschauer und die Treffer, die zum Hüllenschaden führen.
-- Vor Ereignis 3 trifft der Sonnen-Ionensturm das Schiff. Dann zoomt das Bild auf die ARES 1 („An Bord: Kommunikationsserver“) und schneidet in ihren Serverraum, wo der Sturm die Server lahmlegt.
+- Vor Ereignis 3 trifft der Sonnen-Ionensturm das Schiff. Dann fliegt die Kamera durch die Fenster der ARES 1 („An Bord: Kommunikationsserver“) bis in den Serverraum, wo der Sturm die Server lahmlegt.
 - Vor Ereignis 4 trifft ein Meteorit die Satellitenschüssel, vor Ereignis 5 steigt der Reaktor auf 410 kW, vor Ereignis 7 wartet die nervöse Crew auf der Brücke.
-- Nach der Landung feiert die Crew. Danach rückt die ARES 1 zur Seite und der Abspann mit allen Organisationen läuft. Erst dann beginnt „Lessons Learned“.
+- Nach der Landung feiert die Crew. Danach läuft in der Marsdämmerung der Abspann mit allen Organisationen. Erst dann beginnt „Lessons Learned“.
 
 Die Filme halten nicht an. Ist ein Film zu Ende, startet sofort der nächste oder das Ereignis, dessen Uhr erst ab dann läuft. Zwischen zwei Filmen ist das Spiel nicht zu sehen. Anhalten kann die Spielleitung nur im Spiel mit „Pausieren“. Einzige Ausnahme: Kommt die Spielleitung nach einem geschlossenen Browser zurück, ist die Übung pausiert. Ein laufender Film bleibt dann am Ende stehen, bis sie dort „Fortsetzen“ drückt. Jede Person kann einen Film für sich überspringen und sieht dann das Schlussbild mit leiser Musik, bis der Film bei allen zu Ende ist. Die Spielleitung kann die Filme in der Lobby abschalten.
 
-Musik und Klänge entstehen im Browser, es gibt keine Audiodateien. Die Musik ist Rock/Pop in E-Dur: verzerrte Gitarre mit Powerchords, ein kräftiger E-Bass, Schlagzeug, etwas Keyboard und eine Leadgitarre für das Thema. Gefahr klingt nach schnellem Rock, nicht nach Dunkelheit. Ein wiederkehrendes Thema verbindet die Filme. Vor dem Spiel prüft jede Person den Ton mit „Musik testen“: beim Beitritt, im Warteraum und in der Lobby der Spielleitung. Dort und in jedem Film lässt sich die Musik für das eigene Gerät ein- und ausschalten, die Spielleitung kann das nicht für andere festlegen. Die Lautstärke regelt jede Person am Betriebssystem. Browser spielen Ton erst nach einem Klick auf der Seite: Wer während eines Films neu lädt, hört ihn erst nach dem nächsten Klick.
+Die Musik ist Orchester- und Filmmusik von Scott Buckley, geschnitten auf die Höhepunkte im Bild. Dazu kommt je Film eine eigene Geräuschspur. Gehören Filme zusammen, läuft die Musik durch oder blendet über. Vor dem Spiel prüft jede Person den Ton mit „Musik testen“: beim Beitritt, im Warteraum und in der Lobby der Spielleitung. Dort und in jedem Film lässt sich die Musik für das eigene Gerät ein- und ausschalten, die Spielleitung kann das nicht für andere festlegen. Die Lautstärke regelt jede Person am Betriebssystem. Browser spielen Ton erst nach einem Klick auf der Seite: Wer während eines Films neu lädt, hört ihn erst nach dem nächsten Klick.
 
 ### Ereignis 3: Ionensturm und Asteroidenfeld
 
@@ -83,7 +83,36 @@ Alle Texte, Rätsel, die Karte, die Geräte und die Sprüche für Ereignis 6 ste
 
 Sektoren-Codes stehen in `SECTOR_CODES` und müssen zu den Fragmenten in `E7_FRAGMENTS` passen.
 
-Die Texte der Filme stehen in `src/game/content/cutscenes.ts`, die Szenen in `src/ship/Cutscene.tsx` und `src/ship/cutscene.css`. Die Musik je Film steht in `src/ship/filmSound.ts`, die Instrumente und das Thema in `src/ship/music.ts`.
+Die Texte der Filme stehen in `src/game/content/cutscenes.ts`, die Schrift über den Filmen in `src/ship/FilmTexts.tsx`. Jeder Film ist eine Datei in `src/film3d/scenes/`. Gemeinsame Bausteine liegen daneben: Schiff (`ares1.ts`), Startplatz (`pad.ts`), Innenräume (`interior.ts`), Crew (`people.ts`), Mars (`marsland.ts`), Effekte (`effects.ts`, `particles.ts`). Welche Aufnahme zu welchem Film gehört, steht in `src/ship/recordings.ts`. Bild und Ton teilen sich die Zeitmarken in `src/ship/cues.ts`.
+
+Die Seite `filmares.html` zeigt alle Filme zu „Flug zum Mars“ ohne laufende Übung (`src/screens/FilmGallery.tsx`). Sie wird mit ausgeliefert, ist im Spiel aber nicht verlinkt, weil sie den Ablauf verrät. Bekommt ein weiteres Spiel Filme, erhält es eine eigene Seite, eingetragen in `vite.config.ts`. Nur mit `npm run dev` zeigt `/filmares.html?film=impact&t=12` das reine Bild ab der gewünschten Sekunde. Geräte ohne Grafikkarte oder mit reduzierter Bewegung sehen Standbilder aus `src/assets/standbilder/`. Ruckelt der Film, senkt das Spiel die Bildqualität von selbst.
+
+## Fremde Werke
+
+Diese Werke erscheinen auch im Abspann und auf der Startseite unter „Mitwirkende und Lizenzen“ (Liste in `src/game/content/credits.ts`). Wer CC-BY-Werke austauscht oder ergänzt, muss die Nennung dort mitziehen.
+
+| Datei | Werk | Von | Lizenz |
+|---|---|---|---|
+| `ton/musik-titel.mp3` | [Starfire](https://www.scottbuckley.com.au/library/starfire/), ab 2:40,7 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-start.mp3` | [Vanguard](https://www.scottbuckley.com.au/library/vanguard/), ab 1:00,1 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-einschlag.mp3` | [Terminus](https://www.scottbuckley.com.au/library/terminus/), ab 0:20,7 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-reparatur.mp3` | [The Climb](https://www.scottbuckley.com.au/library/the-climb/), ab 1:38,2 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-sturm.mp3` | [Red](https://www.scottbuckley.com.au/library/red/), ab 1:33,0 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-asteroiden.mp3` | [Simulacra](https://www.scottbuckley.com.au/library/simulacra/), ab 1:24,0 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-schuessel.mp3` | [Simulacra](https://www.scottbuckley.com.au/library/simulacra/), ab 0:44,5 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-funk.mp3` | [Discovery](https://www.scottbuckley.com.au/library/discovery/), ab 1:22,9 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-ueberlastung.mp3` | [Juggernaut](https://www.scottbuckley.com.au/library/juggernaut/), ab 2:05,5 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-reaktor.mp3` | [Nightfall](https://www.scottbuckley.com.au/library/nightfall/), ab 0:05,2 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-neustart.mp3` | [Nightfall](https://www.scottbuckley.com.au/library/nightfall/), ab 2:01,6 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-bruecke.mp3` | [Emergent](https://www.scottbuckley.com.au/library/emergent/), ab 1:12,2 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-landung.mp3` | [Victor Lux](https://www.scottbuckley.com.au/library/victor-lux/), ab 0:04,6 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-abspann.mp3` | [Victor Lux](https://www.scottbuckley.com.au/library/victor-lux/), ab 2:54,5 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-scheitern.mp3` | [Penumbra](https://www.scottbuckley.com.au/library/penumbra/), ab 0:20,6 | Scott Buckley | CC BY 4.0 |
+| `ton/musik-warten.mp3` | [The Spaces Between](https://www.scottbuckley.com.au/library/the-spaces-between/), ab 0:40 als Schleife | Scott Buckley | CC BY 4.0 |
+| `ton/geraeusche-*.mp3` | Gemischt aus [Rocket Launch](https://opengameart.org/content/rocket-launch), [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx), [50 CC0 Sci-Fi SFX](https://opengameart.org/content/50-cc0-sci-fi-sfx), [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx), [Muffled Distant Explosion](https://opengameart.org/content/muffled-distant-explosion) und erzeugten Tönen | qubodup, rubberduck, NenadSimic | CC0 |
+| `texturen/*.webp` | [Solar Textures](https://www.solarsystemscope.com/textures/), verkleinert | Solar System Scope | CC BY 4.0 |
+
+Alle Dateien liegen unter `src/assets/`. Die 3D-Darstellung nutzt [three.js](https://threejs.org) (MIT), die Schrift ist [Barlow](https://github.com/jpt/barlow) von Jeremy Tribby (SIL Open Font License 1.1). Die Bilder in `standbilder/` und `schiff/` sind aus den eigenen 3D-Szenen gerendert.
 
 ## Tests
 
@@ -93,5 +122,7 @@ npm run test:e2e                           # Kompletter Durchlauf im installiert
 REAL_NET=1 npm run test:e2e -- realNetwork # Echte WebRTC-Verbindung, braucht Internet
 BASE_URL=https://paul6552.github.io/Notfall-Krisenspiele/ REAL_NET=1 npm run test:e2e -- realNetwork # Gegen die Live-Seite
 ```
+
+Vite erlaubt je Projekt nur einen Entwicklungsserver. Läuft `npm run dev` schon, nutzen die Browser-Tests ihn mit `BASE_URL=http://localhost:5173 npm run test:e2e`.
 
 Für Probeläufe auf einem Rechner: `?net=local` an die Adresse anhängen (`http://localhost:5173/?net=local#/`). Dann verbinden sich mehrere Tabs desselben Browsers ohne Internet.

@@ -60,6 +60,10 @@ const FOLLOW_UPS: Partial<Record<CutsceneScene, Script>> = {
   asteroids: { scene: 'dish', title: 'Kommunikationskanal ausgefallen', subtitle: 'Die Satellitenschüssel ist zerstört.', tone: 'bad' },
 }
 
+const FIRST_AFTER: Partial<Record<Phase, CutsceneScene>> = { checkin: 'intro', e1: 'launch', e2: 'repair', e3: 'asteroids', e4: 'signal', e5: 'reactor', e6: 'restart', e7: 'landing' }
+/** Welcher Film kommt vermutlich als Nächstes? So kann ihn die Anzeige im Voraus laden. */
+export const upcomingScene = (phase: Phase, running: CutsceneScene | null) => (running ? FOLLOW_UPS[running]?.scene : FIRST_AFTER[phase]) ?? null
+
 /** Manche Filme ziehen nach der Freigabe einen zweiten nach sich. Der Abspann folgt auch auf eine gescheiterte Landung. */
 export function followUpCutscene(c: Cutscene, at: number, phase: Phase): Cutscene | null {
   const next = c.scene === 'failure' && phase === 'lessons' ? CREDITS : FOLLOW_UPS[c.scene]

@@ -3,6 +3,7 @@ import { HostScreen } from '../screens/HostScreen'
 import { Overview } from '../screens/Overview'
 import { PlayScreen } from '../screens/PlayScreen'
 import { Start } from '../screens/Start'
+import { useDefaultBackdrop } from './backdrop'
 import { HelpButton } from './HelpDialog'
 import { useHashPath } from './router'
 
@@ -17,11 +18,13 @@ function Page({ path }: { path: string }) {
 
 export function App() {
   const path = useHashPath()
+  useDefaultBackdrop()
   return (
     <div className="app">
       <header className="topbar">
         <a className="brand" href="#/">
-          <span aria-hidden>🛰️</span> Krisenübung
+          <svg viewBox="0 0 24 24" aria-hidden><path d="M12 1.5C15 5 16.4 9 16.4 13L20 17.5V21L15.4 19H8.6L4 21V17.5L7.6 13C7.6 9 9 5 12 1.5Z" fill="#e7edf3" /><circle cx="12" cy="9.6" r="2" fill="#0b1118" /><path d="M10 20.2H14L12 23.5Z" fill="#f5b04c" /></svg>
+          Krisenübung
         </a>
         <HelpButton />
       </header>

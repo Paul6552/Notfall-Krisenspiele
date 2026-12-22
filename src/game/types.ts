@@ -201,6 +201,7 @@ export type Action =
   | { type: 'e2Remove'; module: string }
   | { type: 'e3Move'; dx: number; dy: number }
   | { type: 'e3Energy'; amount: number }
+  | { type: 'e3Vent' }
   | { type: 'e3Found'; puzzle: 'mast' | 'panel'; diff: string }
   | { type: 'e3Sectors'; sectors: string[] }
   | { type: 'e4Activate' }

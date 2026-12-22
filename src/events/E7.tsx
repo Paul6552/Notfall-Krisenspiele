@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { E7_DELAY_SECONDS, ROLES, SECTOR_ORDER } from '../game/content/flugZumMars'
+import { clock, useNow } from '../app/hooks'
+import { sendWait } from '../game/status'
 import { Notice } from '../screens/shared'
 import type { PanelProps } from './types'
 
@@ -29,7 +31,8 @@ function Matchsticks() {
   )
 }
 
-export function E7({ view, role, act }: PanelProps) {
+export function E7({ view, role, act, clockOffset }: PanelProps) {
+  const now = useNow(clockOffset)
   const [draft, setDraft] = useState('')
   if (role === 'LS') return <Landing view={view} role={role} act={act} />
   const frag = view.docs.e7Fragments?.[role]
@@ -37,12 +40,14 @@ export function E7({ view, role, act }: PanelProps) {
   const blurred = role === 'S6' && view.flags.blurS6
   const delayed = role === 'S3' && view.flags.delayedS3
   const sent = view.e7.sent[role]
+  const wait = delayed ? sendWait(view, now) : 0
   return (
     <div className="stack">
       {role === 'S4' && view.flags.oxygenRule && <Notice tone="warn">Sauerstoff reduziert: Es dürfen höchstens 2 Personen in einem Raum sein.</Notice>}
       {role === 'S1' && view.flags.injuredS1 && <Notice tone="warn">Dämpfer waren aus: Ein Teammitglied ist verletzt. Eure aktuelle Einsatzleitung pausiert, die Kommunikation läuft nur über eine Vertretung.</Notice>}
       {blurred && <Notice tone="warn">Werkbank-Licht aus: Die Fragmente sind kaum lesbar.</Notice>}
       {delayed && <Notice tone="warn">Vorwärmer waren aus: Ihr könnt nur ein Zeichen pro Übermittlung senden, danach {E7_DELAY_SECONDS / 60} Minuten Pause.</Notice>}
+      {wait > 0 && <Notice tone="info">Das nächste Zeichen könnt ihr in <strong className="mono">{clock(wait)}</strong> senden.</Notice>}
       <p>{frag.instruction}</p>
       {frag.matchstick && <Matchsticks />}
       <ol className={`fragments ${blurred ? 'blurred' : ''}`}>
@@ -50,7 +55,7 @@ export function E7({ view, role, act }: PanelProps) {
       </ol>
       <form className="row" onSubmit={(e) => { e.preventDefault(); act({ type: 'e7Send', role, code: draft }); setDraft('') }}>
         <input aria-label="Sektoren-Code" inputMode="numeric" maxLength={delayed ? 1 : 2} placeholder={delayed ? 'Ein Zeichen' : 'Sektoren-Code'} value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button className="btn">An die Brücke senden</button>
+        <button className="btn" disabled={wait > 0}>An die Brücke senden</button>
       </form>
       {sent && <p className="muted">Gesendet: {sent}</p>}
     </div>
@@ -63,18 +68,19 @@ function Landing({ view, act }: PanelProps) {
   return (
     <div className="stack">
       {landed && <Notice tone="good">Touchdown! Die ARES 1 ist sicher auf dem Mars gelandet.</Notice>}
-      <h3>Master-Matrix</h3>
-      <table className="data">
-        <thead><tr>{SECTOR_ORDER.map((r) => <th key={r}>{ROLES[r].code}</th>)}</tr></thead>
-        <tbody><tr>{SECTOR_ORDER.map((r) => <td key={r} className="mono">{sent[r] ?? '··'}</td>)}</tr></tbody>
-      </table>
-      <p className="muted small">Der Code ergibt sich aus den Sektoren-Codes in der Reihenfolge S1 bis S6.</p>
-      {!landed && (
-        <form className="row" onSubmit={(e) => { e.preventDefault(); act({ type: 'e7Land', code }) }}>
-          <input aria-label="Lande-Code" className="mono" inputMode="numeric" maxLength={14} placeholder="12-stelliger Lande-Code" value={code} onChange={(e) => setCode(e.target.value)} />
-          <button className="btn primary">Landen</button>
-        </form>
-      )}
+      <section className="computer" aria-label="Landungscomputer">
+        <h3>Master-Matrix</h3>
+        <ol className="slots">
+          {SECTOR_ORDER.map((r) => <li key={r} className={sent[r] ? 'set' : ''}><span>{ROLES[r].code}</span><strong data-testid={`matrix-${r}`}>{sent[r] ?? '··'}</strong></li>)}
+        </ol>
+        <p className="muted small">Der Code ergibt sich aus den Sektoren-Codes in der Reihenfolge S1 bis S6.</p>
+        {!landed && (
+          <form className="row" onSubmit={(e) => { e.preventDefault(); act({ type: 'e7Land', code }) }}>
+            <input aria-label="Lande-Code" className="mono" inputMode="numeric" maxLength={14} placeholder="12-stelliger Lande-Code" value={code} onChange={(e) => setCode(e.target.value)} />
+            <button className="btn primary">Landen</button>
+          </form>
+        )}
+      </section>
       {!landed && <p>Verbleibende Versuche: <strong>{attempts}</strong></p>}
       {lastFeedback && !landed && <Notice tone="bad">{lastFeedback}</Notice>}
     </div>

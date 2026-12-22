@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { LicensesButton } from '../app/LicensesDialog'
+import { useBackdrop } from '../app/backdrop'
 import { go } from '../app/router'
 import { GAME, PHASE_INFO } from '../game/content/flugZumMars'
 import type { GameState } from '../game/types'
@@ -7,6 +9,7 @@ import type { ClientRecord } from '../storage/db'
 import { deleteClient, deleteGame, listClients, listGames, saveGame } from '../storage/db'
 
 export function Start() {
+  useBackdrop('earth', 0.28)
   const [teams, setTeams] = useState('')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
@@ -100,13 +103,14 @@ export function Start() {
         </section>
       )}
 
-      <p className="footer-links">
+      <div className="footer-links">
         <a href="#/verbindungstest">Verbindung vor der Übung testen</a>
         <label className="link">
           Spielstand aus Datei laden
           <input type="file" accept="application/json" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
         </label>
-      </p>
+        <LicensesButton />
+      </div>
     </div>
   )
 }

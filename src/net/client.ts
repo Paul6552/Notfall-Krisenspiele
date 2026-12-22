@@ -13,6 +13,8 @@ export interface ClientSnapshot {
   joinError: string | null
   rejected: { message: string; at: number } | null
   clockOffset: number
+  /** Letztes Lebenszeichen der Spielleitung vor dem Abbruch, auf deren Uhr. */
+  lostAt: number | null
 }
 
 const NOT_FOUND_MS = 25_000
@@ -21,7 +23,7 @@ const HOST_SILENT_MS = 12_000
 
 /** Läuft im Browser eines Teams. */
 export class ClientSession {
-  snapshot: ClientSnapshot = { status: 'connecting', view: null, joinError: null, rejected: null, clockOffset: 0 }
+  snapshot: ClientSnapshot = { status: 'connecting', view: null, joinError: null, rejected: null, clockOffset: 0, lostAt: null }
   private transport: Transport | null = null
   private host: string | null = null
   private listeners = new Set<() => void>()
@@ -104,6 +106,7 @@ export class ClientSession {
 
   private set(patch: Partial<ClientSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch }
+    if (patch.status === 'hostLost') this.snapshot.lostAt = (this.lastHeard || Date.now()) + this.snapshot.clockOffset
     this.listeners.forEach((fn) => fn())
   }
 

@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   DEVICES, E3_MAP, E3_MAX_ENERGY, E3_STORM_SECTORS, E3_SENSORS, E3_THRESHOLD, LANDING_CODE, MODULES, PIECE_SPECS, PLAY_PHASES, PHASE_INFO, TOTAL_MINUTES,
 } from '../src/game/content/flugZumMars'
+import { cutsceneFor, upcomingScene } from '../src/game/content/cutscenes'
 import { shiftText } from '../src/game/cipher'
 import { isEmojiOnly } from '../src/game/emoji'
 import { CM_PER_UNIT, FRAME_H, FRAME_W, piecePolygon, polygonArea, shieldCoverage } from '../src/game/geometry'
 import { project } from '../src/game/projection'
 import { advanceWarnings, canStart, stormReportCorrect, createGame, joinTeam, makeGameCode, pauseAfterHostReturn, reduce, setHostTeam, tick, totalKw, upgradeGame } from '../src/game/reducer'
+import { restartLeft, sendWait, shieldGap } from '../src/game/status'
 import { ALL, GM, RuleError, ROLE_IDS } from '../src/game/types'
 import type { Action, GameState, PieceKind, Placement } from '../src/game/types'
 import { solveShield } from './solveShield'
@@ -155,6 +157,20 @@ describe('Trümmerfeld', () => {
     expect(s.ship.morale).toBe(morale - 3)
     expect(s.e3.lastHit).toEqual({ at: 9000, kind: 'storm' })
   })
+  it('zu viel Schub ist keine Sackgasse: Versorgung kann ihn ablassen, die Energie bleibt in der Reserve', () => {
+    let s = toPhase(setup(6), 'e3')
+    for (const amount of [5, 5, 5]) s = reduce(s, { type: 'e3Energy', amount }, owner(s, 'S4'), 5)
+    // Mit 15 Feldern Schub führt jede Richtung hinaus.
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(() => reduce(s, { type: 'e3Move', dx, dy }, owner(s, 'S3'), 5)).toThrow(/hinaus/)
+    expect(() => reduce(s, { type: 'e3Vent' }, owner(s, 'S3'), 5)).toThrow(/nur Versorgung/)
+    s = reduce(s, { type: 'e3Vent' }, owner(s, 'S4'), 5)
+    expect(s.e3.energy).toBe(0)
+    expect(s.e3.energyUsed).toBe(0)
+    expect(() => reduce(s, { type: 'e3Vent' }, owner(s, 'S4'), 5)).toThrow(/kein Schub/i)
+    s = reduce(s, { type: 'e3Energy', amount: 1 }, owner(s, 'S4'), 5)
+    s = reduce(s, { type: 'e3Move', dx: 0, dy: -1 }, owner(s, 'S3'), 5)
+    expect(s.e3.trail).toHaveLength(1)
+  })
   it('verlangt Energie für jede Bewegung', () => {
     const s = toPhase(setup(6), 'e3')
     expect(() => reduce(s, { type: 'e3Move', dx: 1, dy: 0 }, owner(s, 'S3'), 5)).toThrow(/Energie/)
@@ -269,6 +285,11 @@ describe('Kommunikationsregeln', () => {
     s = reduce(s, { type: 'e6Start' }, owner(s, 'LS'), 1000)
     for (let i = 0; i < 3; i++) s = reduce(s, { type: 'flagViolation' }, GM, 2000)
     expect(s.failure).toMatch(/drei Unterbrechungen/)
+    // Hebt die Spielleitung das Scheitern auf, zählen die Unterbrechungen wieder von vorn.
+    s = reduce(s, { type: 'clearFailure' }, GM, 3000)
+    s = reduce(s, { type: 'flagViolation' }, GM, 4000)
+    expect(s.failure).toBeNull()
+    expect(s.e6.interrupts).toBe(1)
   })
   it('sperrt den Chat bei externer Kommunikation', () => {
     let s = setup(2)
@@ -337,6 +358,12 @@ describe('Landung', () => {
     s = { ...s, ship: { ...s.ship, hull: 100 }, e7: { ...s.e7, attempts: 1 } }
     s = reduce(s, { type: 'e7Land', code: '000000000000' }, owner(s, 'LS'), 5)
     expect(s.failure).toMatch(/abgestürzt/)
+    // Hebt die Spielleitung das Scheitern auf, bleibt ein Versuch für die Landung.
+    s = reduce(s, { type: 'clearFailure' }, GM, 6)
+    expect(s.e7.attempts).toBe(1)
+    s = reduce(s, { type: 'e7Land', code: LANDING_CODE }, owner(s, 'LS'), 7)
+    expect(s.e7.landed).toBe(true)
+    expect(s.failure).toBeNull()
   })
 })
 
@@ -601,6 +628,67 @@ describe('Filme', () => {
     let s = setup(2, true)
     s = reduce(s, { type: 'setSettings', settings: { cutscenes: false } }, GM, 0)
     expect(reduce(s, { type: 'advance' }, GM, 1).cutscene).toBeNull()
+  })
+})
+
+describe('Filmwechsel', () => {
+  const film = (at: number) => {
+    const s = toPhase(setup(6), 'e1')
+    return { ...s, cutscene: { ...cutsceneFor('e1', s, 0, at, 1)! } }
+  }
+  it('schließt bei leichter Verspätung nahtlos an', () => {
+    const s = film(100_000)
+    const end = 100_000 + s.cutscene.seconds * 1000
+    expect(tick(s, end - 1)).toBe(s)
+    const next = tick(s, end + 900)
+    expect(next.cutscene).toMatchObject({ scene: 'impact', at: end, released: false })
+    expect(next.phaseStartedAt).toBe(end)
+  })
+  it('beginnt nach langer Verspätung von vorn, damit niemand den Anfang verpasst', () => {
+    const s = film(100_000)
+    const late = 100_000 + s.cutscene.seconds * 1000 + 20_000
+    expect(tick(s, late).cutscene).toMatchObject({ scene: 'impact', at: late })
+  })
+  it('kennt den nächsten Film im Voraus', () => {
+    expect(upcomingScene('e1', null)).toBe('launch')
+    expect(upcomingScene('e2', 'launch')).toBe('impact')
+    expect(upcomingScene('e2', 'impact')).toBeNull()
+  })
+})
+
+describe('Abgeleitete Anzeigen', () => {
+  it('Countdown des Neustarts steht in der Pause still und bleibt im Rahmen', () => {
+    let s = toPhase(setup(6), 'e6')
+    expect(restartLeft(project(s, GM), 0)).toBeNull()
+    s = reduce(s, { type: 'e6Start' }, owner(s, 'LS'), 10_000)
+    expect(restartLeft(project(s, GM), 70_000)).toBe(240_000)
+    expect(restartLeft(project(s, GM), 5_000)).toBe(300_000)
+    s = reduce(s, { type: 'pause' }, GM, 70_000)
+    expect(restartLeft(project(s, GM), 200_000)).toBe(240_000)
+  })
+  it('Wartezeit ohne Vorwärmer zählt herunter', () => {
+    const s = toPhase(setup(6), 'e7')
+    const view = project({ ...s, e7: { ...s.e7, lastCharAt: 10_000 } }, owner(s, 'S3'))
+    expect(sendWait(view, 70_000)).toBe(240_000)
+    expect(sendWait(view, 400_000)).toBe(0)
+    expect(sendWait(project(s, GM), 0)).toBe(0)
+  })
+  it('meldet ein Schild, das voll, aber undicht ist', () => {
+    const solution = solveShield()!
+    expect(shieldGap(solution)).toBeNull()
+    const { [MODULES[0].id]: _first, ...rest } = solution
+    expect(shieldGap(rest)).toBeNull()
+    const gap = shieldGap({ ...solution, [MODULES[0].id]: solution[MODULES[1].id] })
+    expect(gap).toBeGreaterThan(50)
+    expect(gap).toBeLessThan(100)
+  })
+})
+
+describe('Zeitleiste', () => {
+  it('Korrekturen der Spielleitung stehen auf Deutsch darin', () => {
+    let s = toPhase(setup(6), 'e2')
+    for (const key of ['hull', 'oxygen', 'morale', 'timeBuffer'] as const) s = reduce(s, { type: 'adjustShip', key, delta: -5 }, GM, 5)
+    expect(s.log.slice(-4).map((l) => l.text)).toEqual(['Hülle', 'Sauerstoff', 'Moral', 'Zeitpuffer'].map((n) => `Spielleitung korrigiert ${n} um −5.`))
   })
 })
 

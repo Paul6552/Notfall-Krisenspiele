@@ -4,7 +4,7 @@
  * Grundlage: das interne Konzept „Mission Red Planet“. Rollenbeschreibungen nach der
  * SKKM-Richtlinie für das Führen im Katastropheneinsatz (Abschnitte 4.4–4.5).
  */
-import type { PieceKind, Phase, RoleId, ShapeKind } from '../types'
+import type { PieceKind, Phase, RoleId, ShapeKind, ShipStatus } from '../types'
 
 export const GAME = {
   id: 'flug-zum-mars' as const,
@@ -74,6 +74,8 @@ export const ROLES: Record<RoleId, { code: string; section: string; skkm: string
     skkmText: 'Stattet den Stab mit Infrastruktur aus, organisiert die Kommunikation und betreibt die Meldesammelstelle.',
   },
 }
+
+export const SHIP_LABELS: Record<keyof ShipStatus, string> = { hull: 'Hülle', oxygen: 'Sauerstoff', morale: 'Moral', timeBuffer: 'Zeitpuffer' }
 
 export const roleLabel = (r: RoleId) => {
   const role = ROLES[r]

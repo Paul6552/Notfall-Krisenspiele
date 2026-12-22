@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { placeOf, useBackdrop } from '../app/backdrop'
 import { clock, useNow } from '../app/hooks'
 import { E1 } from '../events/E1'
 import { E2 } from '../events/E2'
@@ -6,17 +7,18 @@ import { E3 } from '../events/E3'
 import { E4, E5, E6 } from '../events/E4toE6'
 import { E7 } from '../events/E7'
 import { Lessons } from '../events/Lessons'
-import { PHASE_INFO, ROLES, TOTAL_MINUTES, formatDuration } from '../game/content/flugZumMars'
+import type { PanelProps } from '../events/types'
+import { PHASE_INFO, ROLES, SHIP_LABELS, TOTAL_MINUTES, formatDuration } from '../game/content/flugZumMars'
 import type { Action, RoleId, ShipStatus, View } from '../game/types'
 import { ShipScene } from '../ship/Ship'
 import { Chat } from './Chat'
 import { Notice } from './shared'
 
-const GAUGES: { key: keyof ShipStatus; label: string; unit: string; max: number }[] = [
-  { key: 'hull', label: 'Hülle', unit: '%', max: 100 },
-  { key: 'oxygen', label: 'Sauerstoff', unit: '%', max: 100 },
-  { key: 'morale', label: 'Moral', unit: '%', max: 100 },
-  { key: 'timeBuffer', label: 'Zeitpuffer', unit: ' min', max: 30 },
+const GAUGES: { key: keyof ShipStatus; unit: string; max: number }[] = [
+  { key: 'hull', unit: '%', max: 100 },
+  { key: 'oxygen', unit: '%', max: 100 },
+  { key: 'morale', unit: '%', max: 100 },
+  { key: 'timeBuffer', unit: ' min', max: 30 },
 ]
 
 export function StatusBar({ view, offset = 0 }: { view: View; offset?: number }) {
@@ -40,7 +42,7 @@ export function StatusBar({ view, offset = 0 }: { view: View; offset?: number })
           const v = view.ship[g.key]
           return (
             <div key={g.key} className={`gauge ${v / g.max < 0.34 ? 'low' : ''}`}>
-              <span>{g.label}</span>
+              <span>{SHIP_LABELS[g.key]}</span>
               <strong data-testid={`gauge-${g.key}`}>{v}{g.unit}</strong>
               <div className="gauge-bar"><i style={{ width: `${Math.min(100, (v / g.max) * 100)}%` }} /></div>
             </div>
@@ -70,8 +72,8 @@ export function HitAlert({ view, offset = 0 }: { view: View; offset?: number }) 
   )
 }
 
-function RolePanel({ view, role, act }: { view: View; role: RoleId; act: (a: Action) => void }) {
-  const props = { view, role, act }
+function RolePanel(props: PanelProps) {
+  const { view, role } = props
   switch (view.phase) {
     case 'checkin':
       return (
@@ -92,7 +94,7 @@ function RolePanel({ view, role, act }: { view: View; role: RoleId; act: (a: Act
   }
 }
 
-export function RoleWorkspace({ view, roles, act }: { view: View; roles: RoleId[]; act: (a: Action) => void }) {
+export function RoleWorkspace({ view, roles, act, clockOffset }: { view: View; roles: RoleId[]; act: (a: Action) => void; clockOffset?: number }) {
   const [picked, setPicked] = useState<RoleId | null>(null)
   const role = picked && roles.includes(picked) ? picked : roles[0]
   if (!role) return null
@@ -103,7 +105,7 @@ export function RoleWorkspace({ view, roles, act }: { view: View; roles: RoleId[
           {roles.map((r) => <button key={r} role="tab" aria-selected={r === role} onClick={() => setPicked(r)}>{ROLES[r].section} <span>{ROLES[r].code}</span></button>)}
         </div>
       )}
-      <RolePanel key={role} view={view} role={role} act={act} />
+      <RolePanel key={role} view={view} role={role} act={act} clockOffset={clockOffset} />
     </>
   )
 }
@@ -128,6 +130,12 @@ export function GameRoom({ view, act, error, clockOffset }: { view: View; act: (
     return () => clearTimeout(id)
   }, [error])
 
+  // Ein neues Ereignis beginnt oben, egal wie weit im vorigen gescrollt war.
+  // Klammern nötig: Neuere Browser geben hier ein Promise zurück, das React für eine Aufräumfunktion hielte.
+  useEffect(() => { void scrollTo(0, 0) }, [view.phase])
+
+  useBackdrop(placeOf(view.phase), 0.84)
+
   const info = PHASE_INFO[view.phase]
   const debrief = view.phase === 'lessons' || view.phase === 'done'
   return (
@@ -149,7 +157,7 @@ export function GameRoom({ view, act, error, clockOffset }: { view: View; act: (
       <section className="work card">
         <Banners view={view} />
         <p className="briefing">{info.briefing}</p>
-        {debrief ? <Lessons view={view} act={act} /> : <RoleWorkspace view={view} roles={view.myRoles} act={act} />}
+        {debrief ? <Lessons view={view} act={act} /> : <RoleWorkspace view={view} roles={view.myRoles} act={act} clockOffset={clockOffset} />}
       </section>
       <Chat view={view} act={act} />
       {toast && <div className="toast" role="alert">{toast}</div>}

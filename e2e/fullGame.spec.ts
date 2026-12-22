@@ -130,8 +130,18 @@ for (const n of [2, 6, 7]) {
     const solution = solveShield()!
     let rot = 0
     let flip = false
+    // Voll, aber falsch: Das letzte Teil liegt zuerst daneben. Das Spiel sagt, dass etwas nicht stimmt.
+    const last = MODULES[MODULES.length - 1]
     for (const m of MODULES) {
       const target = solution[m.id]
+      if (n === 2 && m === last) {
+        await p.getByRole('button', { name: `Teil ${m.id} auswählen` }).click()
+        const wrong = { x: (target.x + FRAME_W / 2) % FRAME_W, y: target.y }
+        await clickSvg(p, 'shield-frame', (wrong.x + 0.5) / FRAME_W, (wrong.y + 0.5) / FRAME_H)
+        await expect(p.getByText('das Schild ist noch nicht dicht')).toBeVisible()
+        await p.locator('[data-testid=shield-frame] polygon').last().click()
+        await expect(p.getByText('das Schild ist noch nicht dicht')).toHaveCount(0)
+      }
       await p.getByRole('button', { name: `Teil ${m.id} auswählen` }).click()
       while (rot !== target.rot) { await p.getByRole('button', { name: /Drehen/ }).click(); rot = (rot + 1) % 4 }
       if (flip !== target.flip) { await p.getByRole('button', { name: /Spiegeln/ }).click(); flip = target.flip }
@@ -262,7 +272,7 @@ for (const n of [2, 6, 7]) {
       await expect(p.getByText(`Gesendet: ${SECTOR_CODES[role]}`)).toBeVisible()
     }
     p = await as('LS')
-    await expect(p.locator('td.mono').first()).toHaveText(SECTOR_CODES.S1!)
+    await expect(p.getByTestId('matrix-S1')).toHaveText(SECTOR_CODES.S1!)
     await p.getByLabel('Lande-Code').fill('000000000000')
     await p.getByRole('button', { name: 'Landen' }).click()
     await expect(p.getByText('0 von 6 Blöcken')).toBeVisible()
@@ -313,13 +323,26 @@ test('Filme laufen bei allen gleichzeitig, ohne Halt, und hängen vom Spielverla
   await teams[1].reload()
   await expect(film).toBeVisible()
   await expect(teams[1].getByRole('button', { name: 'Musik einschalten' })).toBeVisible()
+  // Kein Aufblitzen zwischen zwei Filmen: weder Wartehinweis noch eine Lücke, durch die das Spiel zu sehen wäre
+  await teams[0].evaluate(() => {
+    const seen = { wait: 0, gap: 0 }
+    Object.assign(window, { seen })
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid=cutscene-wait]')) seen.wait++
+      if (!document.querySelector('[data-testid=cutscene]')) seen.gap++
+    }).observe(document.body, { childList: true, subtree: true })
+  })
   await expect(film).toContainText('METEORITEN VORAUS', { timeout: 30_000 })
+  await expect(teams[0].getByTestId('cutscene')).toContainText('METEORITEN VORAUS')
+  expect(await teams[0].evaluate(() => (window as unknown as { seen: unknown }).seen)).toEqual({ wait: 0, gap: 0 })
   await expect(host.getByTestId('cutscene')).toContainText('WIR SIND GETROFFEN', { timeout: 30_000 })
   await host.getByRole('button', { name: 'Überspringen' }).click()
-  // Im Standbild laufen Dauerläufer wie die Sterne weiter
-  await expect.poll(() => host.locator('.cut.held .c-stars').first().evaluate((el) => getComputedStyle(el).animationIterationCount)).toBe('infinite')
+  // Das Wartebild zeigt weiter den Film, und das Spiel dahinter ist nicht bedienbar
+  await expect(host.locator('.film canvas, .film img.on').first()).toBeVisible()
+  await expect(host.locator('[inert]')).toHaveCount(1)
   await gone()
   await expect(teams[1].getByTestId('phase-title')).toHaveText(/Ereignis 2/)
+  await expect(host.locator('[inert]')).toHaveCount(0)
 })
 
 test('Ereignis 1: Teams überschreiben sich die Antworten nicht', async ({ context }) => {
@@ -482,6 +505,86 @@ test('Spielleiter schließt den Browser mitten im Reaktor-Neustart', async ({ co
   await expect(host.getByTestId('phase-title')).toHaveText(/Ereignis 6/)
 })
 
+test('Kein Ereignis endet in einer Sackgasse', async ({ context }) => {
+  const { host, as, next } = await setup(context, 2)
+  await next(/Ereignis 1/)
+  await next(/Ereignis 2/)
+  // Ungültige Maße werden benannt statt still verworfen
+  let p = await as('S2')
+  const form = p.locator('form.question').first()
+  await form.getByRole('button').click()
+  await expect(form.getByRole('alert')).toContainText('Zahl größer als 0')
+
+  // Zu viel Schub geladen: Er lässt sich ablassen, die Energie kommt zurück
+  await next(/Ereignis 3/)
+  p = await as('S4')
+  await expect(p.getByRole('button', { name: 'Schub ablassen' })).toBeDisabled()
+  for (let i = 1; i <= 3; i++) { await p.getByRole('button', { name: '+5 Energie' }).click(); await expect(p.getByTestId('charge')).toHaveText(String(i * 5)) }
+  await p.getByRole('button', { name: 'Schub ablassen' }).click()
+  await expect(p.getByTestId('charge')).toHaveText('0')
+
+  // Reaktor-Neustart: Der Countdown steht in der Pause still
+  for (const title of [/Ereignis 4/, /Ereignis 5/, /Ereignis 6/]) await next(title)
+  p = await as('LS')
+  await p.getByRole('button', { name: 'Reaktor-Neustart einleiten' }).click()
+  const left = p.getByTestId('restart-left')
+  await host.getByRole('button', { name: 'Pausieren' }).click()
+  await expect(p.locator('.timer')).toContainText('Pause')
+  await p.waitForTimeout(1200)
+  const frozen = await left.textContent()
+  await p.waitForTimeout(2500)
+  await expect(left).toHaveText(frozen!)
+  await host.getByRole('button', { name: 'Fortsetzen' }).click()
+  await expect(left).not.toHaveText(frozen!)
+
+  // Nach aufgehobenem Scheitern zählt die Spielleitung neu
+  const talk = async (text: string) => {
+    await p.getByLabel('Nachricht').fill(text)
+    await p.getByRole('button', { name: 'Senden' }).click()
+  }
+  for (let i = 1; i <= 3; i++) { await talk(`Störung ${i}`); await expect(p.getByText(`Unterbrechungen bisher: ${i} von 3`)).toBeVisible() }
+  await expect(p.getByText('Mission gescheitert')).toBeVisible()
+  await host.getByRole('button', { name: 'Scheitern aufheben und weiterspielen' }).click()
+  await expect(p.getByText('Mission gescheitert')).toHaveCount(0)
+  await talk('Störung 4')
+  await expect(p.getByText('Unterbrechungen bisher: 1 von 3')).toBeVisible()
+  await expect(p.getByText('Mission gescheitert')).toHaveCount(0)
+
+  // Auch die Landung bleibt nach aufgehobenem Scheitern möglich
+  await next(/Ereignis 7/)
+  p = await as('LS')
+  for (let i = 0; i < 3 && !(await p.getByText('Mission gescheitert').count()); i++) {
+    await p.getByLabel('Lande-Code').fill('000000000000')
+    await p.getByRole('button', { name: 'Landen' }).click()
+    await p.waitForTimeout(400)
+  }
+  await expect(p.getByText('Mission gescheitert')).toBeVisible()
+  await host.getByRole('button', { name: 'Scheitern aufheben und weiterspielen' }).click()
+  await expect(p.getByText('Mission gescheitert')).toHaveCount(0)
+  await p.getByLabel('Lande-Code').fill(LANDING_CODE)
+  await p.getByRole('button', { name: 'Landen' }).click()
+  await expect(p.getByText('Touchdown!')).toBeVisible()
+})
+
+test('Entferntes Team erfährt davon und kann neu beitreten', async ({ context }) => {
+  const host = await context.newPage()
+  await host.goto(`${NET}#/uebungen?teams=2`)
+  await host.getByRole('button', { name: 'Spiel starten' }).click()
+  const code = (await host.getByTestId('game-code').textContent())!
+  const team = await context.newPage()
+  await team.goto(`${NET}#/play/${code}`)
+  await team.getByLabel('Name eurer Organisation').fill('Org B')
+  await team.getByRole('button', { name: 'Beitreten' }).click()
+  await expect(team.getByText('Willkommen an Bord')).toBeVisible()
+  await host.getByRole('button', { name: 'Entfernen' }).click()
+  await expect(team.getByText('Ihr seid nicht mehr dabei')).toBeVisible()
+  await team.getByRole('button', { name: 'Neu beitreten' }).click()
+  await team.getByLabel('Name eurer Organisation').fill('Org C')
+  await team.getByRole('button', { name: 'Beitreten' }).click()
+  await expect(team.getByText('Willkommen an Bord')).toBeVisible()
+  await expect(team.getByText('Org C').first()).toBeVisible()
+})
+
 test('Hilfe, Mindestanzahl und Spielleiter als Brücke', async ({ context }) => {
   const page = await context.newPage()
   await page.goto(`${NET}#/`)
@@ -492,6 +595,11 @@ test('Hilfe, Mindestanzahl und Spielleiter als Brücke', async ({ context }) => 
   await page.getByRole('button', { name: 'Hilfe zu SKKM' }).click()
   await expect(page.getByText('Staatliches Krisen- und Katastrophenschutzmanagement')).toBeVisible()
   await expect(page.getByRole('dialog').getByText('Öffentlichkeitsarbeit').first()).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Schließen' }).click()
+
+  // Lizenznennung ist auch ohne Filme erreichbar
+  await page.getByRole('button', { name: 'Mitwirkende und Lizenzen' }).click()
+  await expect(page.getByRole('dialog').getByText('Scott Buckley').first()).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Schließen' }).click()
 
   await page.getByLabel('Wie viele Teams').fill('2')
@@ -533,4 +641,28 @@ test('Externe Kommunikation blendet den Chat aus', async ({ context }) => {
   await page.getByRole('button', { name: 'Übung starten' }).click()
   await expect(team.getByText('externe Tools')).toBeVisible()
   await expect(team.getByLabel('Nachricht')).toHaveCount(0)
+})
+
+test('Filmseite zeigt alle Filme ohne laufendes Spiel', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('./filmares.html')
+  const cards = page.locator('.film-card')
+  await expect(cards).toHaveCount(9)
+  await expect(cards.first()).toContainText('Titelfilm, Startvorbereitung, Flugkontrolle')
+
+  // Überspringen geht direkt zum nächsten Film und nach dem letzten zurück zur Übersicht
+  await cards.nth(1).click()
+  const film = page.getByTestId('cutscene')
+  await expect(film).toContainText('Erfolgreich gestartet', { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Überspringen' }).click()
+  await expect(film).toContainText('WIR SIND GETROFFEN')
+  await expect(page.getByTestId('cutscene-wait')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Überspringen' }).click()
+  await expect(film).toHaveCount(0)
+
+  // Scheitern gehört auch dazu, danach lässt sich der nächste Film starten
+  await cards.last().click()
+  await expect(film).toContainText('Mission in Gefahr', { timeout: 20_000 })
+  expect(errors).toEqual([])
 })

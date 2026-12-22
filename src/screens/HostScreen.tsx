@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { PHASE_INFO } from '../game/content/flugZumMars'
 import { project } from '../game/projection'
 import { GM, RuleError } from '../game/types'
 import type { Action, GameState } from '../game/types'
 import { HostSession } from '../net/host'
 import { acquireHostLock, loadGame } from '../storage/db'
-import { CutsceneOverlay } from '../ship/Cutscene'
+import { CutsceneOverlay, filmActive } from '../ship/Cutscene'
+import { usePreload } from '../ship/FilmView'
 import { Console } from './Console'
 import { GameRoom } from './GameRoom'
 import { Lobby } from './Lobby'
@@ -63,6 +65,7 @@ function HostGame({ session }: { session: HostSession }) {
   const [error, setError] = useState<{ message: string; at: number } | null>(null)
   const [tab, setTab] = useState<'console' | 'bridge'>('console')
   const hostTeam = state.teams.find((t) => t.isHost)
+  usePreload(state.phase, filmActive(state.cutscene) ? state.cutscene!.scene : null, state.settings.cutscenes !== false)
 
   const run = (action: Action, actor: string = GM) => {
     try {
@@ -115,7 +118,8 @@ function HostGame({ session }: { session: HostSession }) {
 
   return (
     <div>
-      <CutsceneOverlay cutscene={state.cutscene} teams={state.teams} roleOwner={state.roleOwner} paused={Boolean(state.pausedAt)} onResume={() => run({ type: 'resume' })} />
+      <CutsceneOverlay cutscene={state.cutscene} teams={state.teams} roleOwner={state.roleOwner} paused={Boolean(state.pausedAt)} onResume={() => run({ type: 'resume' })} heading={PHASE_INFO[state.phase].title} />
+      <div inert={filmActive(state.cutscene)}>
       {warning}
       {bridgeView && (
         <div className="tabs" role="tablist" aria-label="Ansicht">
@@ -128,6 +132,7 @@ function HostGame({ session }: { session: HostSession }) {
       ) : (
         <Console state={state} act={run} error={error} />
       )}
+      </div>
     </div>
   )
 }

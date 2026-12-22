@@ -17,6 +17,7 @@ export class HostSession {
   private listeners = new Set<() => void>()
   private timer?: ReturnType<typeof setInterval>
   private flush?: ReturnType<typeof setTimeout>
+  private filmEnd?: ReturnType<typeof setTimeout>
   private closed = false
   private lastPing = 0
 
@@ -40,16 +41,32 @@ export class HostSession {
       if (team && ![...this.peers.values()].includes(team)) this.commit(setOnline(this.state, team, false))
     }
     transport.onMessage = (peer, msg) => this.receive(peer, msg)
+    this.planFilmEnd()
     this.timer = setInterval(() => {
       const now = Date.now()
-      const next = tick(this.state, now)
-      if (next !== this.state) this.commit(next)
-      else if (now - (this.state.hostSeenAt ?? 0) >= HEARTBEAT_MS) this.save()
+      if (!this.step(now) && now - (this.state.hostSeenAt ?? 0) >= HEARTBEAT_MS) this.save()
       if (now - this.lastPing >= HEARTBEAT_MS) {
         this.lastPing = now
         transport.send({ t: 'ping', sent: now })
       }
     }, 1000)
+  }
+
+  /** Führt fällige Zeitabläufe aus. Gibt zurück, ob sich etwas geändert hat. */
+  private step(now: number) {
+    const next = tick(this.state, now)
+    if (next === this.state) return false
+    this.commit(next)
+    return true
+  }
+
+  /** Weckt genau am Filmende. Der Sekundentakt allein käme bis zu einer Sekunde zu spät, das Bild würde stocken. */
+  private planFilmEnd() {
+    clearTimeout(this.filmEnd)
+    const c = this.state.cutscene
+    if (!c || c.released || this.state.pausedAt || this.closed) return
+    const left = c.at + c.seconds * 1000 - Date.now()
+    if (left > 0) this.filmEnd = setTimeout(() => this.step(Date.now()), left + 1)
   }
 
   subscribe = (fn: () => void) => {
@@ -77,6 +94,7 @@ export class HostSession {
 
   private commit(next: GameState) {
     this.state = next
+    this.planFilmEnd()
     this.save()
     this.listeners.forEach((fn) => fn())
     clearTimeout(this.flush)
@@ -119,6 +137,7 @@ export class HostSession {
   close() {
     this.closed = true
     clearInterval(this.timer)
+    clearTimeout(this.filmEnd)
     clearTimeout(this.flush)
     this.transport?.close()
   }

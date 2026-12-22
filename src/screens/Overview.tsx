@@ -1,10 +1,13 @@
 import { useEffect } from 'react'
+import { useBackdrop } from '../app/backdrop'
 import { go } from '../app/router'
+import ignition from '../assets/standbilder/launch-2.webp'
 import { GAME, PHASE_INFO, PLAY_PHASES, TOTAL_MINUTES, formatDuration } from '../game/content/flugZumMars'
 import { createGame, makeGameCode } from '../game/reducer'
 import { saveGame } from '../storage/db'
 
 export function Overview({ teamCount }: { teamCount: number }) {
+  useBackdrop('earth', 0.7)
   const valid = Number.isInteger(teamCount) && teamCount >= GAME.minTeams && teamCount <= GAME.maxTeams
   useEffect(() => {
     if (!valid) go('/')
@@ -23,10 +26,7 @@ export function Overview({ teamCount }: { teamCount: number }) {
       <h1>Angebotene Übungen</h1>
       <p className="lead">{teamCount} Teams nehmen teil.</p>
       <article className="game-card">
-        <div className="game-art" aria-hidden>
-          <span className="planet" />
-          <span className="rocket-mini">🚀</span>
-        </div>
+        <div className="game-art" aria-hidden style={{ backgroundImage: `url("${ignition}")` }} />
         <div className="game-info">
           <h2>{GAME.title}</h2>
           <p className="duration">
