@@ -79,7 +79,9 @@ function Connected({ session, code, onReset }: { session: ClientSession; code: s
   }
   if (!view) return <CenterMessage title="Verbinde mit dem Spiel …"><p className="muted">Das kann einige Sekunden dauern.</p></CenterMessage>
 
-  const lost = status === 'hostLost' && <Notice tone="bad">Spielleitung getrennt. Das Spiel pausiert, bis die Spielleitung wieder da ist.</Notice>
+  const lost = status === 'hostLost'
+    ? <Notice tone="bad">Spielleitung getrennt. Das Spiel pausiert, bis die Spielleitung wieder da ist.</Notice>
+    : status === 'connecting' && <Notice tone={joinError ? 'bad' : 'warn'}>{joinError ?? 'Verbindung wird aufgebaut … Ihr seht so lange den letzten Stand.'}</Notice>
 
   if (view.phase === 'lobby' && !view.teams.some((t) => t.id === view.me)) {
     return (

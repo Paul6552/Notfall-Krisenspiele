@@ -162,7 +162,7 @@ export function GameRoom({ view, act, error, clockOffset }: { view: View; act: (
         <p className="briefing">{info.briefing}</p>
         {debrief ? <Lessons view={view} act={act} /> : <RoleWorkspace view={view} roles={view.myRoles} act={act} clockOffset={clockOffset} />}
       </section>
-      <Chat view={view} act={act} />
+      <Chat view={view} act={act} error={error} />
       {toast && <div className="toast" role="alert">{toast}</div>}
     </div>
   )

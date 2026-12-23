@@ -54,7 +54,7 @@ function Routing({ view }: { view: PanelProps['view'] }) {
   return (
     <>
       <p>{E2_STORY}</p>
-      <p>Maschinenraum meldet euch Modulnummer, Form und Maße. Sucht das Modul in der Verteilerliste und gebt Form und Maße an die richtige Werkbank weiter. Lasst euch die Maße wiederholen, damit nichts verloren geht. Die Liste selbst bleibt bei euch.</p>
+      <p>Maschinenraum meldet euch Modulnummer, Form und Maße. Sucht das Modul in der Verteilerliste und gebt Form und Maße an die richtige Werkbank weiter. <strong>Antwortet Maschinenraum auf jedes Modul und wiederholt dabei die Maße</strong>, sonst kommt das nächste nicht. Die Liste selbst bleibt bei euch.</p>
       <h3>Verteilerliste (nicht teilen)</h3>
       <div className="table-scroll">
         <table className="data routing">
@@ -84,7 +84,7 @@ function Decoder({ view }: PanelProps) {
   return (
     <div className="stack">
       <p>{E2_STORY}</p>
-      <p>Entschlüsselt den Plan mit dem Entschlüsselungscode der Brücke. Gebt dann Modulnummer, Form und Maße an das Kommunikationsdeck weiter, nie den ganzen Plan. Nur das Kommunikationsdeck weiß, welche Werkbank welches Modul baut.</p>
+      <p>Entschlüsselt den Plan mit dem Entschlüsselungscode der Brücke. Gebt dann Modulnummer, Form und Maße an das Kommunikationsdeck weiter, <strong>pro Funkspruch nur ein Modul</strong>. Das nächste erst, wenn das Kommunikationsdeck geantwortet hat. Nur das Kommunikationsdeck weiß, welche Werkbank welches Modul baut.</p>
       <Notice tone="warn">Durchprobieren hilft nicht: Jeder Code ergibt einen Plan, der echt aussieht. Nur mit dem Code der Brücke stimmen Formen und Maße.</Notice>
       <label htmlFor="key">Entschlüsselungscode: <strong>{key || 'noch nicht eingestellt'}</strong></label>
       <input id="key" type="range" min={0} max={MAX_KEY} value={key} onChange={(e) => setKey(Number(e.target.value))} />

@@ -110,7 +110,7 @@ export const PHASE_INFO: Record<Phase, { title: string; short: string; minutes: 
     minutes: 30,
     briefing:
       'ALARMSTUFE ROT. Einschlag von Mikrometeoriten: Das Raumschiff wurde getroffen, wir verlieren Sauerstoff. Das Hitzeschild-Segment 01-A muss neu gebaut werden.',
-    gmHint: `${E2_STORY} Uhr und Sauerstoffverlust beginnen, sobald die Brücke den Bauplan gesendet hat. 30 Minuten danach ist der Sauerstoff bei 0. Er bleibt stehen, sobald das Hitzeschild repariert ist oder die Übung pausiert. Bei 0 entscheidet ihr unter „Ablauf“: mehr Sauerstoff geben oder das Spiel beenden.`,
+    gmHint: `${E2_STORY} Uhr und Sauerstoffverlust beginnen, sobald die Brücke den Bauplan gesendet hat. 30 Minuten danach ist der Sauerstoff bei 0. Er bleibt stehen, sobald das Hitzeschild repariert ist oder die Übung pausiert. Bei 0 entscheidet ihr unter „Ablauf“: mehr Sauerstoff geben oder das Spiel beenden. Maschinenraum darf pro Funkspruch nur ein Modul durchgeben, das nächste erst nach einer Antwort. Antwortet der Empfänger nicht, schreibt ihr Maschinenraum eine Nachricht, dann geht es weiter. Bei externer Kommunikation achtet ihr selbst darauf.`,
   },
   e3: {
     title: 'Ereignis 3: Sonnen-Ionensturm',

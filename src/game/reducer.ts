@@ -7,7 +7,7 @@ import {
 import { cutsceneFor, followUpCutscene } from './content/cutscenes'
 import { isEmojiOnly } from './emoji'
 import { fitsPiece, piecePolygon, shieldCoverage } from './geometry'
-import { leaking, lineCut } from './status'
+import { awaitingReply, leaking, lineCut, modulesInText, oneModuleOnly } from './status'
 import { ALL, GM, PHASES, ROLE_IDS, RuleError } from './types'
 import type { Action, GameState, Phase, RoleId, Settings, ShipStatus, Team } from './types'
 
@@ -537,6 +537,11 @@ export function reduce(state: GameState, action: Action, actor: string, now: num
         if (s.comms.net === 'down') throw new RuleError('Der Hauptkanal ist ausgefallen. Wartet auf den Notkanal.')
         if (s.comms.net === 'backup' && !s.e4.checkedIn.includes(actor)) throw new RuleError('Meldet euch zuerst am Notkanal an.')
         if (lineCut(s, actor, action.to)) throw new RuleError('Die direkte Leitung zwischen Maschinenraum und Labor, Antrieb und Versorgung ist zerstört. Schreibt über das Kommunikationsdeck.')
+        if (oneModuleOnly(s, actor, action.to)) {
+          const count = modulesInText(text)
+          if (count > 1) throw new RuleError('Der unbekannte Sender hört mit: Gebt pro Funkspruch nur ein Modul durch, mit Nummer, Form und Maßen.')
+          if (count && awaitingReply(s, actor, action.to)) throw new RuleError(`Wartet auf die Antwort von ${teamName(s, action.to)}. Erst dann geht das nächste Modul hinaus.`)
+        }
         if (s.comms.emojiOnly && !isEmojiOnly(text)) throw new RuleError('Ionensturm: Es sind nur Emojis erlaubt.')
       }
       s.chat.push({ id: s.nextMsgId++, ts: now, from: actor, to: action.to, text, net: s.comms.net === 'backup' ? 'backup' : 'primary' })

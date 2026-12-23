@@ -156,7 +156,7 @@ dialog.confirm::backdrop { background: rgb(0 0 0 / .7); }
 .statusbar { grid-area: status; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; justify-content: space-between; }
 .ship-col { grid-area: ship; position: sticky; top: 12px; }
 .work { grid-area: work; min-width: 0; }
-.chat { grid-area: chat; position: sticky; top: 12px; max-height: calc(100vh - 24px); }
+.chat { grid-area: chat; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 /* Spielleitung: Funk oben, darunter immer sichtbar der Ablauf mit „Weiter“ und „Pausieren“. */
 .side-col { grid-area: chat; position: sticky; top: 12px; max-height: calc(100vh - 24px); min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .side-col .chat { position: static; max-height: none; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -166,8 +166,6 @@ dialog.confirm::backdrop { background: rgb(0 0 0 / .7); }
 .flow .btn.grow { flex: 1; }
 .gm-sender { display: flex; flex-direction: column; gap: 6px; }
 .gm-sender p { margin: 0; }
-.chat-form.gm { grid-template-columns: minmax(0, 1fr) auto; }
-.chat-form.gm select { grid-column: 1 / -1; }
 .chat-form.gm textarea { resize: vertical; min-height: 2.6em; }
 .soundcheck { display: flex; flex-direction: column; gap: 8px; }
 .soundcheck p { margin: 0; }
@@ -307,7 +305,7 @@ table.data { border-collapse: collapse; width: 100%; font-variant-numeric: tabul
 .adjust .row span { width: 96px; }
 
 /* Chat */
-.chat-list { flex: 1; min-height: 220px; max-height: 58vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.chat-list { flex: 1; min-height: 150px; max-height: 58vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .msg { background: var(--panel-2); border-radius: 6px; padding: 5px 8px; font-size: .9rem; overflow-wrap: anywhere; }
 .msg.mine { background: rgb(46 78 108 / .8); }
 .msg.system { background: #2c2a18; }
@@ -316,7 +314,11 @@ table.data { border-collapse: collapse; width: 100%; font-variant-numeric: tabul
 .msg-head { display: flex; gap: 4px; font-size: .74rem; color: var(--muted); }
 .msg-head strong { color: var(--text); }
 .msg-head time { margin-left: auto; }
-.chat-form { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 6px; }
+.chat .offline { margin: 0; }
+.chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.chat-form select { grid-column: 1 / -1; }
+/* Gleich breit bei „Senden“, „Sendet …“ und „Einspielen“, damit das Feld nicht springt. */
+.chat-form .btn { min-width: 88px; }
 .emoji-bar { display: flex; flex-wrap: wrap; gap: 2px; }
 .emoji-bar button { background: none; border: 1px solid transparent; border-radius: 4px; font-size: 1.15rem; cursor: pointer; padding: 1px 3px; }
 .emoji-bar button:hover { border-color: var(--line); }

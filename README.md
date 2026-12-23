@@ -44,6 +44,7 @@ Der Einschlag hat die Abschirmung des Bordfunks aufgerissen, ein unbekannter Sen
 
 - **Brücke** sieht Zielbild, Bauplan und Entschlüsselungscode. Sie sendet den Plan an Maschinenraum und nennt den Code auf getrenntem Weg.
 - **Maschinenraum** stellt den Code ein. Jeder der 25 Codes ergibt einen Plan, der echt aussieht, aber nur einer ist richtig. Durchprobieren hilft deshalb nicht. Im Plan stehen nur neutrale Nummern wie „Modul 07“.
+- **Ein Modul pro Funkspruch:** Im Funk des Spiels gibt Maschinenraum je Nachricht nur ein Modul durch, egal an wen. Das nächste geht erst hinaus, wenn der Empfänger oder die Spielleitung geantwortet hat. So kommt nie der ganze Plan auf einmal an. Rückfragen ohne Maße sind immer möglich. Das Spiel erkennt Module an Nummern, Formen und der Zahl der Maße (`modulesInText` in `src/game/status.ts`). Bei externer Kommunikation gilt die Regel nur als Ansage.
 - **Kommunikationsdeck** hat als Einziges die Verteilerliste: welche Werkbank welches Modul baut. Es gibt Form und Maße von Maschinenraum dorthin weiter. Im Funk des Spiels kann Maschinenraum die drei Werkstätten nicht direkt anschreiben, bis das Hitzeschild sitzt. Bei externer Kommunikation wirkt nur die Verteilerliste.
 - **Labor, Antrieb und Versorgung** zeichnen ihre Teile am Schneidetisch: Ecken setzen, ziehen, Seitenlängen und Winkel ablesen, ausschneiden. Bis 1 mm Abweichung ist erlaubt, Lage und Drehung sind egal.
 - **Außeneinsatz** baut die Teile ein. Falsch geschnittene Teile sieht nur er, er weist sie zurück.
@@ -62,6 +63,13 @@ Der Einschlag hat die Abschirmung des Bordfunks aufgerissen, ein unbekannter Sen
 ### Konsole der Spielleitung
 
 Rechts steht der Funk, direkt darunter die Karte „Ablauf“ mit „Weiter“ und „Pausieren“. Meldungen von außen spielt die Spielleitung im Funk ein: Sie ändert dazu das Feld „Absender“, zum Beispiel auf „Unbekannter Sender“. In Ereignis 6 gibt es dort Vorlagen für Falschmeldungen.
+
+### Funk und Verbindung
+
+- Die Empfängerliste zeigt zu jeder Organisation die Rollen und ob sie gerade verbunden ist.
+- Eine Nachricht bleibt im Eingabefeld, bis sie im Funk steht. Kommt sie nicht an oder lehnt das Spiel sie ab, steht der Grund darüber. Das Spiel sendet nie von selbst neu.
+- Reißt eine Verbindung kurz ab, meldet sich das Team innerhalb weniger Sekunden von selbst neu an. Dasselbe Team darf in mehreren Tabs offen sein, alle senden und empfangen.
+- Zwei verschiedene Teams im selben Browser gehen nur mit `?net=local` (siehe unten) oder einem zusätzlichen Inkognito-Fenster.
 
 ### Wenn der Spielleiter-Browser zugeht
 
@@ -134,6 +142,8 @@ npm run test:e2e                           # Kompletter Durchlauf im installiert
 REAL_NET=1 npm run test:e2e -- realNetwork # Echte WebRTC-Verbindung, braucht Internet
 BASE_URL=https://paul6552.github.io/Notfall-Krisenspiele/ REAL_NET=1 npm run test:e2e -- realNetwork # Gegen die Live-Seite
 ```
+
+Den Test mit echter Verbindung gegen den Build laufen lassen (`npm run build`, dann `npx vite preview` und dessen Adresse als `BASE_URL`). Im Entwicklungsmodus startet React jede Verbindung doppelt, das Verbinden dauert dann lange oder scheitert.
 
 Vite erlaubt je Projekt nur einen Entwicklungsserver. Läuft `npm run dev` schon, nutzen die Browser-Tests ihn mit `BASE_URL=http://localhost:5173 npm run test:e2e`.
 

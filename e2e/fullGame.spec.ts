@@ -132,11 +132,34 @@ for (const n of [2, 6, 7]) {
     if (n === 7) {
       // Zerstörte Leitung: Die Werkstätten stehen Maschinenraum im Funk nicht zur Wahl, das Kommunikationsdeck schon.
       const to = p.getByLabel('Empfänger')
-      await expect(to.locator('option')).toHaveText(['Organisation 1', 'Organisation 3', 'Organisation 7', 'Spielleitung'])
-      await expect(to.locator('option:checked')).toHaveText('Organisation 7')
-      await p.getByLabel('Nachricht').fill('Modul 07: großes Dreieck')
+      await expect(to.locator('option')).toHaveText(['Organisation 1 – Brücke', 'Organisation 3 – Außeneinsatz', 'Organisation 7 – Kommunikationsdeck', 'Spielleitung'])
+      await expect(to.locator('option:checked')).toHaveText('Organisation 7 – Kommunikationsdeck')
+      const send = async (from: Page, text: string) => {
+        await from.getByLabel('Nachricht').fill(text)
+        await from.getByRole('button', { name: 'Senden' }).click()
+      }
+      // Der ganze Plan geht nicht hinaus. Der Text bleibt stehen, damit niemand neu tippen muss.
+      const plan = (await p.locator('.plan li').allTextContents()).join(' ')
+      await send(p, plan)
+      await expect(p.getByTestId('chat-problem')).toContainText('pro Funkspruch nur ein Modul')
+      await expect(p.getByLabel('Nachricht')).toHaveValue(plan)
+      await expect(p.locator('.msg')).toHaveCount(0)
+      // Ein Modul geht durch, das nächste erst nach der Antwort.
+      await send(p, 'Modul 07: großes Dreieck 12 und 8,5')
+      const deck = await as('S5')
+      await expect(deck.locator('.msg')).toContainText('Modul 07: großes Dreieck 12 und 8,5')
+      await expect(p.getByLabel('Nachricht')).toHaveValue('')
+      await expect(p.getByTestId('chat-problem')).toHaveCount(0)
+      await expect(deck.getByText('Organisation 2 wartet auf eure Antwort')).toBeVisible()
+      await send(p, 'Modul 03: Quadrat 4,25')
+      await expect(p.getByTestId('chat-problem')).toContainText('Wartet auf die Antwort von Organisation 7')
+      await expect(deck.locator('.msg')).toHaveCount(1)
+      await deck.getByLabel('Empfänger').selectOption({ label: 'Organisation 2 – Maschinenraum' })
+      await send(deck, 'Verstanden: 07 groß, 12 und 8,5')
+      await expect(p.locator('.msg')).toHaveCount(2)
+      await expect(deck.getByText('wartet auf eure Antwort')).toHaveCount(0)
       await p.getByRole('button', { name: 'Senden' }).click()
-      await expect((await as('S5')).getByText('Modul 07: großes Dreieck')).toBeVisible()
+      await expect(deck.locator('.msg').last()).toContainText('Modul 03: Quadrat 4,25')
     }
     p = await as('S5')
     await expect(p.getByRole('row', { name: /Modul 07/ })).toContainText('Versorgung1Offen')
@@ -701,6 +724,47 @@ test('Hilfe, Mindestanzahl und Spielleiter als Brücke', async ({ context }) => 
   await expect(page.locator('.room', { hasText: 'Leitstelle' })).toContainText('Brücke – LdS')
   await expect(page.getByRole('tab', { name: 'Spielleitung' })).toBeVisible()
   await expect(team.locator('.room', { hasText: 'Org B' })).toContainText('Versorgung – S4')
+})
+
+test('Funk: zwei Tabs desselben Teams, fehlender Empfänger und verlorene Verbindung', async ({ context }) => {
+  const { host, teams } = await setup(context, 2)
+  const [a, b] = teams
+  const send = async (from: Page, text: string) => {
+    await from.getByLabel('Nachricht').fill(text)
+    await from.getByRole('button', { name: 'Senden' }).click()
+  }
+  // Ein duplizierter Tab übernimmt die Anmeldung des Teams. Früher war der erste Tab danach stumm.
+  const opened = context.waitForEvent('page')
+  await b.evaluate(() => void window.open(location.href))
+  const copy = await opened
+  await expect(copy.locator('.room.me')).toContainText('Organisation 2')
+  await send(b, 'aus dem ersten Tab')
+  await send(copy, 'aus dem zweiten Tab')
+  for (const p of [a, b, copy]) await expect(p.locator('.msg')).toHaveCount(2)
+  await expect(b.getByLabel('Nachricht')).toHaveValue('')
+
+  // Ist der Empfänger nicht da, zeigt die Liste das. Er liest die Nachricht, sobald er zurück ist.
+  await copy.close()
+  await b.close()
+  const to = a.getByLabel('Empfänger').locator('option').nth(1)
+  await expect(to).toHaveText(/^Organisation 2 – .*Maschinenraum.* \(nicht verbunden\)$/)
+  await a.getByLabel('Empfänger').selectOption({ index: 1 })
+  await send(a, 'für später')
+  await expect(a.locator('.msg').last()).toContainText('für später')
+  const back = await context.newPage()
+  await back.goto(a.url())
+  await back.getByLabel('Name eurer Organisation').fill('Organisation 2')
+  await back.getByRole('button', { name: 'Beitreten' }).click()
+  await expect(back.locator('.msg').last()).toContainText('für später')
+  await expect(to).not.toContainText('nicht verbunden')
+
+  // Ohne Spielleitung bleibt der Text im Feld, und der Grund steht daneben.
+  host.on('dialog', (d) => void d.accept())
+  await host.close()
+  await expect(a.getByText('Spielleitung getrennt')).toBeVisible()
+  await send(a, 'hört mich jemand?')
+  await expect(a.getByTestId('chat-problem')).toContainText('Keine Verbindung')
+  await expect(a.getByLabel('Nachricht')).toHaveValue('hört mich jemand?')
 })
 
 test('Externe Kommunikation blendet den Chat aus', async ({ context }) => {

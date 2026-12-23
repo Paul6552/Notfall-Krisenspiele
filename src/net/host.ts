@@ -13,7 +13,10 @@ export class HostSession {
   state: GameState
   saveFailed = false
   private transport: Transport | null = null
+  /** Angemeldete Verbindungen und ihr Team. Ein Team kann mehrere Tabs offen haben. */
   private peers = new Map<string, string>()
+  /** Verbunden, aber noch nicht angemeldet. Wer abgelehnt wurde, steht nicht mehr hier, sonst bekäme er später den Platz eines getrennten Teams. */
+  private waiting = new Set<string>()
   private listeners = new Set<() => void>()
   private timer?: ReturnType<typeof setInterval>
   private flush?: ReturnType<typeof setTimeout>
@@ -34,8 +37,12 @@ export class HostSession {
     const transport = await connect(this.state.code)
     if (this.closed) return transport.close()
     this.transport = transport
-    transport.onPeerJoin = (peer) => transport.send({ t: 'host' }, peer)
+    transport.onPeerJoin = (peer) => {
+      this.waiting.add(peer)
+      transport.send({ t: 'host' }, peer)
+    }
     transport.onPeerLeave = (peer) => {
+      this.waiting.delete(peer)
       const team = this.peers.get(peer)
       this.peers.delete(peer)
       if (team && ![...this.peers.values()].includes(team)) this.commit(setOnline(this.state, team, false))
@@ -48,6 +55,8 @@ export class HostSession {
       if (now - this.lastPing >= HEARTBEAT_MS) {
         this.lastPing = now
         transport.send({ t: 'ping', sent: now })
+        // Nach einem kurzen Abriss kann die Leitung wieder stehen, die Anmeldung aber verloren gegangen sein. Dann fordert der Host sie neu an.
+        for (const peer of this.waiting) transport.send({ t: 'host' }, peer)
       }
     }, 1000)
   }
@@ -108,9 +117,9 @@ export class HostSession {
 
   private receive(peer: string, msg: NetMsg) {
     if (msg.t === 'hello') {
+      this.waiting.delete(peer)
       try {
         const { state, team } = joinTeam(this.state, { name: msg.name, token: msg.token })
-        for (const [p, t] of this.peers) if (t === team.id && p !== peer) this.peers.delete(p)
         this.peers.set(peer, team.id)
         this.transport?.send({ t: 'welcome', token: team.token, teamId: team.id, name: team.name }, peer)
         this.commit(state)
@@ -119,14 +128,18 @@ export class HostSession {
       }
     } else if (msg.t === 'action') {
       const team = this.peers.get(peer)
-      if (!team) return
+      if (!team) {
+        if (this.waiting.has(peer)) this.transport?.send({ t: 'host' }, peer)
+        this.transport?.send({ t: 'rejected', message: 'Die Verbindung war kurz unterbrochen. Bitte noch einmal senden.' }, peer)
+        return
+      }
       try {
         this.commit(reduce(this.state, msg.action, team, Date.now()))
       } catch (e) {
         if (!(e instanceof RuleError)) console.error(e)
         this.transport?.send({ t: 'rejected', message: e instanceof Error ? e.message : 'Aktion abgelehnt.' }, peer)
       }
-    }
+    } else if (msg.t === 'ping') this.transport?.send({ t: 'pong', sent: msg.sent }, peer)
   }
 
   /** Aktion der Spielleitung oder, im Brücken-Modus, des eigenen Teams. */

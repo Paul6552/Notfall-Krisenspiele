@@ -187,7 +187,7 @@ export function Console({ state, act, error }: { state: GameState; act: (a: Acti
         </section>
       </div>
       <aside className="side-col">
-        <Chat view={view} act={act} />
+        <Chat view={view} act={act} error={error} />
         <section className="card flow">
           <h2>Ablauf</h2>
           {oxygenOut(state) && <OxygenDecision state={state} act={act} />}

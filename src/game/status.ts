@@ -39,6 +39,41 @@ export function lineCut(s: { phase: View['phase']; roleOwner: View['roleOwner'];
   return (plays(from, ['S6']) && plays(to, WORKSHOPS)) || (plays(to, ['S6']) && plays(from, WORKSHOPS))
 }
 
+/** „Modul 07“ oder „Modul 3, 10 und 12“. Die zweite Gruppe ist der Rest der Aufzählung, Maße wie „und 8,5“ zählen nicht dazu. */
+const MODULE_REF = /modul[a-zäöü]*\s*(?:nr\.?|nummer)?\s*(\d{1,2})((?:\s*,\s*\d{1,2})*\s*(?:und|\+|&|bis)\s*\d{1,2}(?!\d|[.,]\d|\s*cm))?/gi
+const SHAPE = /dreieck|quadrat|parallelogramm/gi
+const NUMBER = /\d+(?:[.,]\d+)?/g
+
+/**
+ * Wie viele Module beschreibt ein Funkspruch? 0: keine Maße, 1: eines, 2: mehrere.
+ * Ein Modul braucht höchstens vier Zahlen: Nummer, zwei Maße und den Winkel. Mehr verrät einen längeren Teil des Plans.
+ */
+export function modulesInText(text: string): 0 | 1 | 2 {
+  const numbers = text.match(NUMBER)?.length ?? 0
+  const shapes = text.match(SHAPE)?.length ?? 0
+  const named = [...text.matchAll(MODULE_REF)].reduce((n, m) => n + 1 + (m[2]?.match(NUMBER)?.length ?? 0), 0)
+  const sizes = numbers - named
+  if (!(shapes && numbers) && !(named && sizes > 0) && sizes < 2) return 0
+  return named > 1 || (shapes > 1 && numbers > 1) || numbers > 4 ? 2 : 1
+}
+
+type RadioState = Parameters<typeof lineCut>[0] & Pick<View, 'chat' | 'phaseStartedAt'> & { e2: { planSent: boolean; repaired: boolean } }
+
+/**
+ * Ereignis 2: Maschinenraum darf je Funkspruch nur ein Modul durchgeben, egal an wen. Sonst hätte der Empfänger den ganzen Plan auf einmal.
+ * Hat ein Team selbst Maschinenraum und Kommunikationsdeck, gibt es nichts durchzugeben.
+ */
+export const oneModuleOnly = (s: Omit<RadioState, 'chat' | 'phaseStartedAt'>, from: string, to: string) =>
+  s.phase === 'e2' && s.e2.planSent && !s.e2.repaired && from !== GM && to !== GM && s.roleOwner.S6 === from && s.roleOwner.S5 !== from
+
+/** Hat Maschinenraum diesem Empfänger ein Modul gemeldet und noch keine Antwort? Auch die Spielleitung kann antworten, damit niemand feststeckt. */
+export function awaitingReply(s: RadioState, from: string, to: string): boolean {
+  if (!oneModuleOnly(s, from, to)) return false
+  const sent = s.chat.filter((m) => m.from === from && m.to === to && !m.kind && m.ts >= s.phaseStartedAt && modulesInText(m.text) > 0).at(-1)
+  if (!sent) return false
+  return !s.chat.some((m) => m.id > sent.id && m.from !== from && m.kind !== 'system' && (m.to === from || m.to === ALL) && (to === ALL || m.from === to || m.from === GM))
+}
+
 /** Sind alle Teile eingebaut, aber der Rahmen ist nicht dicht? Dann der Anteil der richtig gedeckten Fläche in Prozent. */
 export function shieldGap(placed: Record<string, Placement>) {
   if (MODULES.some((m) => !placed[m.id])) return null

@@ -8,7 +8,7 @@ import { isEmojiOnly } from '../src/game/emoji'
 import { CM_PER_UNIT, cornerOrder, fitsPiece, FRAME_H, FRAME_W, measure, piecePolygon, polygonArea, shieldCoverage } from '../src/game/geometry'
 import { project } from '../src/game/projection'
 import { advanceWarnings, canStart, stormReportCorrect, createGame, joinTeam, makeGameCode, pauseAfterHostReturn, reduce, setHostTeam, tick, totalKw, upgradeGame } from '../src/game/reducer'
-import { lineCut, oxygenOut, restartLeft, sendWait, shieldGap } from '../src/game/status'
+import { awaitingReply, lineCut, modulesInText, oxygenOut, restartLeft, sendWait, shieldGap } from '../src/game/status'
 import { ALL, GM, RuleError, ROLE_IDS } from '../src/game/types'
 import type { Action, GameState, PieceKind, Placement } from '../src/game/types'
 import type { Pt } from '../src/game/geometry'
@@ -312,6 +312,69 @@ describe('Zerstörte Leitung in Ereignis 2', () => {
     expect(list).toHaveLength(14)
     expect(list[0]).toEqual({ no: 'Modul 01', owner: 'S3', bench: '3', id: 'S3-3' })
     for (const r of ['LS', 'S1', 'S2', 'S3', 'S4', 'S6'] as const) expect(project(s, owner(s, r)).docs.e2Routing).toBeUndefined()
+  })
+})
+
+describe('Ein Modul pro Funkspruch in Ereignis 2', () => {
+  const start = (n = 7) => { const s = toPhase(setup(n), 'e2'); return reduce(s, { type: 'e2SendPlan' }, owner(s, 'LS'), 100) }
+  const say = (s: GameState, from: string, to: string, text: string, at = 200) => reduce(s, { type: 'chat', to, text }, from, at)
+  const lines = planLines()
+
+  it('jede Zeile des Plans ist ein Modul, zwei Zeilen und der ganze Plan sind mehrere', () => {
+    for (const l of lines) expect(modulesInText(l), l).toBe(1)
+    for (let i = 1; i < lines.length; i++) expect(modulesInText(`${lines[i - 1]} ${lines[i]}`)).toBe(2)
+    expect(modulesInText(lines.join(' '))).toBe(2)
+  })
+  it.each([
+    ['Modul 07: großes Dreieck, Basis 12 cm, Schenkel 8,5 cm', 1], ['Modul 07, 12 und 8,5', 1], ['Modul 1 Parallelogramm 6 x 4,25, 45 Grad', 1], ['Nr. 3 Quadrat 4,25', 1],
+    ['Modul 3 und 10: Quadrat 4,25', 2], ['Modul 3, 10 und 12 Quadrat', 2], ['7 L 12/8,5, 12 L 12/8,5', 2], ['7 Dreieck groß, 3 Quadrat', 2],
+    ['Modul 07 angekommen?', 0], ['Habt ihr Modul 3 und 10 bekommen?', 0], ['Schlüssel 14?', 0], ['Verstanden, das Dreieck ist fertig', 0], ['Wie viele Module fehlen noch?', 0],
+  ] as const)('„%s“ zählt als %i', (text, count) => expect(modulesInText(text)).toBe(count))
+
+  it('Maschinenraum bekommt den ganzen Plan nirgends durch, auch nicht über die Brücke', () => {
+    const s = start()
+    for (const r of ['S5', 'LS', 'S1'] as const) expect(() => say(s, owner(s, 'S6'), owner(s, r), lines.join(' '))).toThrow(/nur ein Modul/)
+  })
+  it('das nächste Modul geht erst nach einer Antwort des Empfängers oder der Spielleitung hinaus', () => {
+    let s = start()
+    const [s6, s5] = [owner(s, 'S6'), owner(s, 'S5')]
+    s = say(s, s6, s5, lines[0])
+    expect(awaitingReply(s, s6, s5)).toBe(true)
+    // Beide Seiten sehen denselben Stand, obwohl jede nur ihre eigenen Nachrichten bekommt.
+    expect(awaitingReply(project(s, s6), s6, s5)).toBe(true)
+    expect(awaitingReply(project(s, s5), s6, s5)).toBe(true)
+    expect(() => say(s, s6, s5, lines[1])).toThrow(/Antwort von/)
+    expect(say(s, s6, s5, 'Seid ihr da?').chat).toHaveLength(2)
+    // Eine Nachricht an jemand anderen ist keine Antwort.
+    expect(() => say(say(s, s5, owner(s, 'S4'), lines[0]), s6, s5, lines[1])).toThrow(/Antwort von/)
+    for (const [from, to] of [[s5, s6], [s5, ALL], [GM, s6]]) {
+      const answered = say(s, from, to, 'Verstanden')
+      expect(awaitingReply(answered, s6, s5)).toBe(false)
+      expect(say(answered, s6, s5, lines[1]).chat).toHaveLength(3)
+    }
+  })
+  it('gilt nur für Maschinenraum und nur, bis das Hitzeschild sitzt', () => {
+    const s = start()
+    const both = lines.slice(0, 2).join(' ')
+    expect(say(s, owner(s, 'S5'), owner(s, 'S4'), both).chat).toHaveLength(1)
+    expect(say(s, GM, owner(s, 'S5'), both).chat).toHaveLength(1)
+    expect(say(s, owner(s, 'S6'), GM, both).chat).toHaveLength(1)
+    expect(say({ ...s, e2: { ...s.e2, repaired: true } }, owner(s, 'S6'), owner(s, 'S5'), both).chat).toHaveLength(1)
+  })
+  it('Zahlen aus Ereignis 1 blockieren das erste Modul nicht', () => {
+    let s = toPhase(setup(7), 'e1')
+    const [s6, ls] = [owner(s, 'S6'), owner(s, 'LS')]
+    s = say(s, s6, ls, 'Tank 3,6 bis 4,0 mm', 50)
+    s = reduce(reduce(s, { type: 'advance' }, GM, 90), { type: 'e2SendPlan' }, ls, 100)
+    expect(say(s, s6, ls, lines[0]).chat).toHaveLength(2)
+  })
+  it.each([2, 3, 4, 5, 6, 7])('mit %i Teams gehen alle 14 Module nacheinander durch', (n) => {
+    let s = start(n)
+    for (const l of lines) {
+      s = say(s, owner(s, 'S6'), owner(s, 'S5'), l)
+      s = say(s, owner(s, 'S5'), owner(s, 'S6'), `Wiederhole: ${l}`)
+    }
+    expect(s.chat).toHaveLength(28)
   })
 })
 

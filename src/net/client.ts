@@ -20,6 +20,8 @@ export interface ClientSnapshot {
 const NOT_FOUND_MS = 25_000
 /** Bei Absturz oder Stromausfall meldet sich der Spielleiter nicht ab. Bleibt sein Herzschlag aus, gilt er als getrennt. */
 const HOST_SILENT_MS = 12_000
+/** So lange wartet ein Team auf den Herzschlag, dann fragt es selbst nach. Browser bremsen die Uhr eines verdeckten Tabs, Nachrichten nicht. */
+const ASK_HOST_MS = 6_000
 
 /** Läuft im Browser eines Teams. */
 export class ClientSession {
@@ -54,7 +56,9 @@ export class ClientSession {
     }
     transport.onError = (message) => this.set({ joinError: message })
     this.watchdog = setInterval(() => {
-      if (!this.host || Date.now() - this.lastHeard < HOST_SILENT_MS) return
+      const silent = Date.now() - this.lastHeard
+      if (!this.host || silent < ASK_HOST_MS) return
+      if (silent < HOST_SILENT_MS) return transport.send({ t: 'ping', sent: Date.now() }, this.host)
       this.host = null
       this.set({ status: 'hostLost' })
     }, 2000)
@@ -82,6 +86,8 @@ export class ClientSession {
           this.set({ joinError: msg.message })
           break
         case 'view':
+          // Ansichten bekommt nur, wer angemeldet ist. Der Absender ist also die Spielleitung, auch wenn sie als getrennt galt.
+          this.host ??= peer
           this.record.lastView = msg.view
           this.set({ view: msg.view, status: 'joined', clockOffset: msg.now - Date.now() })
           this.persist()
